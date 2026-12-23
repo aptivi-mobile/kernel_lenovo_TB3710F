@@ -92,26 +92,26 @@ ccflags-y += -I$(MTK_CUSTOM_PATH)/accdet/$(MTK_PLATFORM) \
 ccflags-y += -I$(MTK_CUSTOM_PATH)/lens/$(MTK_PLATFORM)/inc
 # the below lens setting  should be removed later!
 ifeq ($(CONFIG_ARCH_MT6592),y)
-ccflags-y += -I$(MTK_CUSTOM_PATH)/lens/mt6592/inc
+  ccflags-y += -I$(MTK_CUSTOM_PATH)/lens/mt6592/inc
 else
-ifeq ($(CONFIG_ARCH_MT6582),y)
-ccflags-y += -I$(MTK_CUSTOM_PATH)/lens/mt6582/inc
-else 
-ifeq ($(CONFIG_ARCH_MT6752),y)
-ccflags-y += -I$(MTK_CUSTOM_PATH)/lens/mt6752/inc
-ccflags-y += -I$(MTK_CUSTOM_PATH)/lens/mt6752/lc898122af
-else 
-ifeq ($(CONFIG_ARCH_MT8127),y)
-ccflags-y += -I$(MTK_CUSTOM_PATH)/lens/mt8127/inc
-else
-ifeq ($(CONFIG_ARCH_MT6795),y)
-ccflags-y += -I$(MTK_CUSTOM_PATH)/lens/mt6795/inc
-#else
-#$(warning "Maybe you should set the lens include path")
-endif
-endif
-endif   
-endif
+	ifeq ($(CONFIG_ARCH_MT6582),y)
+	    ccflags-y += -I$(MTK_CUSTOM_PATH)/lens/mt6582/inc
+	else 
+	    ifeq ($(CONFIG_ARCH_MT6752),y)
+	        ccflags-y += -I$(MTK_CUSTOM_PATH)/lens/mt6752/inc
+	        ccflags-y += -I$(MTK_CUSTOM_PATH)/lens/mt6752/lc898122af
+	    else 
+	    	ifeq ($(CONFIG_ARCH_MT8127),y)
+	        	ccflags-y += -I$(MTK_CUSTOM_PATH)/lens/mt8127/inc
+		else
+	    		ifeq ($(CONFIG_ARCH_MT6795),y)
+	        		ccflags-y += -I$(MTK_CUSTOM_PATH)/lens/mt6795/inc
+			else
+				$(warning "Maybe you should set the lens include path")
+			endif
+		endif
+	    endif   
+	endif
 endif
 
 CUSTOM_KERNEL_FLAGS := $(addprefix -D, $(shell echo \

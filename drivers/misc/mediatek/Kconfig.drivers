@@ -778,12 +778,6 @@ config MTK_MLC_NAND_SUPPORT
   depends on MTK_MTD_NAND
   ---help---
 	  Enables support for MLC NAND.
-
-config MTK_COMBO_NAND_SUPPORT
-  tristate "Mediatek COMBO NAND Support"
-  depends on MTK_MTD_NAND
-  ---help---
-	  Enables support for COMBO NAND.
 	  
 # Power Related
 if POWER_SUPPLY
@@ -1051,15 +1045,8 @@ config MTK_APDS9930_NEW
 config MTK_RPR410
 	bool "rpr410 for MediaTek package"
 	default n
+
 # Accelerometer sensor
-config MTK_BMA222E
-	bool "BMA222E for MediaTek package"
-	default n
-
-config MTK_BMA2XX_NEW
-	bool "bma2xx_new for MediaTek package"
-	default n
-
 config MTK_KXTJ2_1009
 	bool "KXTJ2 1009 for MediaTek package"
 	default n
@@ -1070,6 +1057,10 @@ config MTK_KXTIK1004
 
 config MTK_K2DH
 	bool "K2DH for MediaTek package"
+	default n
+
+config MTK_BMA222E
+	bool "BMA222E for MediaTek package"
 	default n
 
 config MTK_BMA222E_NEW
@@ -1103,6 +1094,14 @@ config MTK_BMA250E
 config MTK_BMA056
         bool "MTK_BMA056 for MediaTek package"
         default n
+
+config MTK_BMA2XX
+	bool "BMA2XX for MediaTek package"
+	default n
+
+config MTK_HALL
+    bool "Hall sensor for MediaTek package"
+    default n
 
 # Gyro sensor
 config MTK_MPU3050C
@@ -1637,7 +1636,7 @@ config MTK_THERMAL_PA_VIA_ATCMD
 
 config MTK_COMBO_NAND_SUPPORT
 	bool "MTK_COMBO_NAND_SUPPORT"
-	depends on !MTK_EMMC_SUPPORT
+	depends on MTK_MTD_NAND && !MTK_EMMC_SUPPORT
 	help
 	  To support different NAND page size on the same load
 
@@ -1822,10 +1821,6 @@ config MTK_EXTMEM
 	   bool "mtk external memory"
 	   depends on MTK_INTERNAL
 	   default n
-
-config MTK_AUTO_DETECT_ACCELEROMETER
-        bool "accelerometer dualsupport"
-	default n
 
 config MTK_DRM_KEY_MNG_SUPPORT
 	bool "Enable MTK DRM KEY MNG SUPPORT"

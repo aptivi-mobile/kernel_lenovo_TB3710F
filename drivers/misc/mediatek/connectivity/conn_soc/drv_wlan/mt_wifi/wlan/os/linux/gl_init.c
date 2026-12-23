@@ -1,10 +1,10 @@
 /*
 * Copyright (C) 2011-2014 MediaTek Inc.
-*
-* This program is free software: you can redistribute it and/or modify it under the terms of the
+* 
+* This program is free software: you can redistribute it and/or modify it under the terms of the 
 * GNU General Public License version 2 as published by the Free Software Foundation.
-*
-* This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY;
+* 
+* This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; 
 * without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 * See the GNU General Public License for more details.
 *
@@ -2344,26 +2344,24 @@ wlanNetCreate(
     //4 <3.1.3> co-relate net device & prDev
     SET_NETDEV_DEV(prGlueInfo->prDevHandler, wiphy_dev(prWdev->wiphy));
 
-    //4 <3.2> initiali glue variables
+    //4 <3.2> initiali glue variables 
     prGlueInfo->eParamMediaStateIndicated = PARAM_MEDIA_STATE_DISCONNECTED;
     prGlueInfo->ePowerState = ParamDeviceStateD0;
     prGlueInfo->fgIsMacAddrOverride = FALSE;
     prGlueInfo->fgIsRegistered = FALSE;
     prGlueInfo->prScanRequest = NULL;
 
-#if CFG_SUPPORT_HOTSPOT_2_0
+#if CFG_SUPPORT_HOTSPOT_2_0 
 	/* Init DAD */
 	prGlueInfo->fgIsDad  = FALSE;
 	prGlueInfo->fgIs6Dad = FALSE;
 	kalMemZero(prGlueInfo->aucDADipv4,4);
-	kalMemZero(prGlueInfo->aucDADipv6,16);
+	kalMemZero(prGlueInfo->aucDADipv6,16);	
 #endif
 
     init_completion(&prGlueInfo->rScanComp);
     init_completion(&prGlueInfo->rHaltComp);
     init_completion(&prGlueInfo->rPendComp);
-    init_completion(&prGlueInfo->rChannelReq);
-
 #if CFG_ENABLE_WIFI_DIRECT
     init_completion(&prGlueInfo->rSubModComp);
 #endif
@@ -3041,14 +3039,6 @@ bailout:
             DBGLOG(INIT, TRACE, ("download firmware status = %d\n", i4Status));
 
             if (i4Status < 0) {
-                GL_HIF_INFO_T *HifInfo;
-                UINT_32 u4FwCnt;
-
-                printk("CONNSYS FW CPUINFO:\n");
-                HifInfo = &prAdapter->prGlueInfo->rHifInfo;
-                for(u4FwCnt=0; u4FwCnt<16; u4FwCnt++)
-                    printk("0x%08x ", MCU_REG_READL(HifInfo, CONN_MCU_CPUPCR)); //CONSYS_REG_READ(CONSYS_CPUPCR_REG)
-
                 /* dump HIF/DMA registers */
                 HifRegDump(prGlueInfo->prAdapter);
                 if (prGlueInfo->rHifInfo.DmaOps->DmaRegDump != NULL)

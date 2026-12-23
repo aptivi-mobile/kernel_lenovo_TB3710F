@@ -48,11 +48,6 @@ extern unsigned int g_meta_com_id;
 
 extern void set_meta_com(META_COM_TYPE type, unsigned int id);
 extern META_COM_TYPE get_meta_com_type(void);
-/*[FACTORY_TEST_BY_APK] modify start*/
-extern BOOTMODE g_boot_mode_ex;   
-extern BOOTMODE get_boot_mode_ex(void);
-/*[FACTORY_TEST_BY_APK] modify end*/
-
 extern unsigned int get_meta_com_id(void);
 
 extern unsigned int get_chip_code(void);

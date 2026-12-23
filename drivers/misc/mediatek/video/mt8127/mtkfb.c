@@ -73,9 +73,6 @@ static u32 MTK_FB_PAGES = 0;
 static u32 fb_xres_update = 0;
 static u32 fb_yres_update = 0;
 
-extern wait_queue_head_t _dsi_wait_vm_done_queue;
-extern BOOL _IsEngineBusy(void);
-
 #define MTK_FB_XRESV (ALIGN_TO(MTK_FB_XRES, disphal_get_fb_alignment()))
 #define MTK_FB_YRESV (ALIGN_TO(MTK_FB_YRES, disphal_get_fb_alignment()) * MTK_FB_PAGES) /* For page flipping */
 #define MTK_FB_BYPP  ((MTK_FB_BPP + 7) >> 3)
@@ -108,6 +105,10 @@ static size_t mtkfb_log_on = false;
         pr_err("[MTKFB] mt8127 "fmt, ##arg); \
     }while (0)
 #define PRNERR(fmt, args...)   DISP_LOG_PRINT(ANDROID_LOG_INFO, "MTKFB", fmt, ## args);
+/* [PLATFORM]-Add-BEGIN by TCTSZ.yaohui.zeng, 2015/04/15,MTK patch,fix FB suspend/resume DSI issue*/
+extern BOOL _IsEngineBusy(void);
+extern wait_queue_head_t _dsi_wait_vm_done_queue;
+/* [PLATFORM]-Add-END by TCTSZ.yaohui.zeng, 2015/04/15*/
 
 void mtkfb_log_enable(int enable)
 {
@@ -146,7 +147,8 @@ unsigned int decouple_size = 0;
 
 extern unsigned int g_fb_pattern_en;
 extern int fb_pattern(struct mtkfb_device *fbdev, struct fb_overlay_config *fb_config);
-
+extern wait_queue_head_t _dsi_wait_vm_done_queue;
+extern BOOL _IsEngineBusy(void);
 /* This mutex is used to prevent tearing due to page flipping when adbd is
    reading the front buffer
 */
@@ -849,15 +851,18 @@ static int mtkfb_pan_display_impl(struct fb_var_screeninfo *var, struct fb_info 
         pr_info("[mtkfb] pan display set va=0x%x, pa=0x%x \n",(unsigned int)vaStart,paStart);
         Disp_Ovl_Engine_Set_layer_info(mtkfb_instance, &layerInfo);
 
-        layerInfo.layer_id = 1;
-        layerInfo.layer_enable = FALSE;
-        Disp_Ovl_Engine_Set_layer_info(mtkfb_instance, &layerInfo);
-        layerInfo.layer_id = 2;
-        layerInfo.layer_enable = FALSE;
-        Disp_Ovl_Engine_Set_layer_info(mtkfb_instance, &layerInfo);
-        layerInfo.layer_id = 3;
-        layerInfo.layer_enable = FALSE;
-        Disp_Ovl_Engine_Set_layer_info(mtkfb_instance, &layerInfo);
+        if(get_boot_mode() != FACTORY_BOOT)
+        {
+        	layerInfo.layer_id = 1;
+        	layerInfo.layer_enable = FALSE;
+        	Disp_Ovl_Engine_Set_layer_info(mtkfb_instance, &layerInfo);
+        	layerInfo.layer_id = 2;
+        	layerInfo.layer_enable = FALSE;
+        	Disp_Ovl_Engine_Set_layer_info(mtkfb_instance, &layerInfo);
+        	layerInfo.layer_id = 3;
+        	layerInfo.layer_enable = FALSE;
+        	Disp_Ovl_Engine_Set_layer_info(mtkfb_instance, &layerInfo);
+        }
     }
     #else
     mutex_lock(&OverlaySettingMutex);
@@ -1623,6 +1628,14 @@ static int mtkfb_set_overlay_layer(struct mtkfb_device *fbdev, struct fb_overlay
     MSG_FUNC_ENTER();
     MMProfileLogEx(MTKFB_MMP_Events.SetOverlayLayer, MMProfileFlagStart, (id<<16)|enable, (unsigned int)layerInfo->src_phy_addr);
 
+    // Check id is valid
+    if ((id < 0) || (id >= DDP_OVL_LAYER_MUN))
+    {
+        MTKFB_LOG("Invalid layer id:%d\n", id);
+        ret = -EFAULT;
+        goto LeaveOverlayMode;
+    }
+
     //BUG: check layer 3 format
     if((layerInfo->layer_id == 3) && (layerInfo->src_fmt != MTK_FB_FORMAT_ARGB8888))
     {
@@ -1980,7 +1993,7 @@ LeaveOverlayMode:
 static int mtkfb_get_overlay_layer_info(struct fb_overlay_layer_info* layerInfo)
 {
     DISP_LAYER_INFO layer;
-    if (layerInfo->layer_id >= DDP_OVL_LAYER_MUN)
+    if ((layerInfo->layer_id < 0) || (layerInfo->layer_id >= DDP_OVL_LAYER_MUN))
     {
          return 0;
     }
@@ -2020,6 +2033,79 @@ void mtkfb_capture_fb_only(bool enable)
 {
     atomic_set(&capture_ui_layer_only, enable);
 }
+
+static int mtkfb_capture_framebuffer(struct fb_info *info, unsigned int pvbuf)
+{
+    int ret = 0;
+    MMProfileLogEx(MTKFB_MMP_Events.CaptureFramebuffer, MMProfileFlagStart, pvbuf, 0);
+    MTKFB_FUNC();
+    if (down_interruptible(&sem_flipping)) {
+        pr_info("[FB Driver] can't get semaphore:%d\n", __LINE__);
+        MMProfileLogEx(MTKFB_MMP_Events.CaptureFramebuffer, MMProfileFlagEnd, 0, 1);
+        return -ERESTARTSYS;
+    }
+    sem_flipping_cnt--;
+    mutex_lock(&ScreenCaptureMutex);
+
+    /** LCD registers can't be R/W when its clock is gated in early suspend
+        mode; power on/off LCD to modify register values before/after func.
+    */
+    if (is_early_suspended)
+    {
+        // Turn on engine clock.
+        disp_path_clock_on("mtkfb");
+    }
+
+    if (atomic_read(&capture_ui_layer_only))
+    {
+        unsigned int w_xres = (unsigned short)fb_layer_context.src_width;
+        unsigned int h_yres = (unsigned short)fb_layer_context.src_height;
+        unsigned int pixel_bpp = info->var.bits_per_pixel / 8; // bpp is either 32 or 16, can not be other value
+        unsigned int w_fb = (unsigned int)fb_layer_context.src_pitch;
+        unsigned int fbsize = w_fb * h_yres * pixel_bpp; // frame buffer size
+        unsigned int fbaddress = info->fix.smem_start + info->var.yoffset * info->fix.line_length; //physical address
+        unsigned int mem_off_x = (unsigned short)fb_layer_context.src_offset_x;
+        unsigned int mem_off_y = (unsigned short)fb_layer_context.src_offset_y;
+        unsigned int fbv = 0;
+        fbaddress += (mem_off_y * w_fb + mem_off_x) * pixel_bpp;
+        fbv = (unsigned int)ioremap_nocache(fbaddress, fbsize);
+        MTKFB_LOG("[FB Driver], w_xres = %d, h_yres = %d, w_fb = %d, pixel_bpp = %d, fbsize = %d, fbaddress = 0x%08x\n", w_xres, h_yres, w_fb, pixel_bpp, fbsize, fbaddress);
+        if (!fbv)
+        {
+            MTKFB_LOG("[FB Driver], Unable to allocate memory for frame buffer: address=0x%08x, size=0x%08x\n", \
+                    fbaddress, fbsize);
+            goto EXIT;
+        }
+        {
+            unsigned int i;
+            for(i = 0;i < h_yres; i++)
+            {
+                memcpy((void *)(pvbuf + i * w_xres * pixel_bpp), (void *)(fbv + i * w_fb * pixel_bpp), w_xres * pixel_bpp);
+            }
+        }
+        iounmap((void *)fbv);
+    }
+    else
+        DISP_Capture_Framebuffer(pvbuf, info->var.bits_per_pixel, is_early_suspended);
+
+
+EXIT:
+    if (is_early_suspended)
+    {
+        // Turn off engine clock.
+        //DISP_CHECK_RET(DISP_PowerEnable(FALSE));
+        disp_path_clock_off("mtkfb");
+    }
+
+    mutex_unlock(&ScreenCaptureMutex);
+    sem_flipping_cnt++;
+    up(&sem_flipping);
+    MSG_FUNC_LEAVE();
+    MMProfileLogEx(MTKFB_MMP_Events.CaptureFramebuffer, MMProfileFlagEnd, 0, 0);
+
+    return ret;
+}
+
 
 #include <linux/aee.h>
 extern OVL_CONFIG_STRUCT* captured_layer_config;
@@ -2135,6 +2221,8 @@ static char *_mtkfb_ioctl_spy(unsigned int cmd)
             return "MTKFB_TRIG_OVERLAY_OUT";
          case MTKFB_SET_VIDEO_LAYERS:
             return "MTKFB_SET_VIDEO_LAYERS";
+         case MTKFB_CAPTURE_FRAMEBUFFER:
+            return "MTKFB_CAPTURE_FRAMEBUFFER";
          case MTKFB_CONFIG_IMMEDIATE_UPDATE:
             return "MTKFB_CONFIG_IMMEDIATE_UPDATE";
          case MTKFB_SET_MULTIPLE_LAYERS:
@@ -2217,6 +2305,8 @@ static char *_mtkfb_ioctl_spy(unsigned int cmd)
             return "MTKFB_GET_MAX_DISPLAY_COUNT";
          case  MTKFB_SET_FB_LAYER_SECURE:
             return "MTKFB_SET_FB_LAYER_SECURE";
+         case  MTKFB_META_RESTORE_SCREEN:
+            return "MTKFB_META_RESTORE_SCREEN";
          case  MTKFB_ERROR_INDEX_UPDATE_TIMEOUT:
             return "MTKFB_ERROR_INDEX_UPDATE_TIMEOUT";
          case  MTKFB_ERROR_INDEX_UPDATE_TIMEOUT_AEE:
@@ -2245,8 +2335,8 @@ static int mtkfb_ioctl(struct file *file, struct fb_info *info, unsigned int cmd
     MTKFB_FUNC();
     /// M: dump debug mmprofile log info
     MMProfileLogEx(MTKFB_MMP_Events.IOCtrl, MMProfileFlagPulse, _IOC_NR(cmd), arg);
-    pr_info("mtkfb_ioctl, info=0x%08x, cmd=0x%08x(%s), arg=0x%08x\n", (unsigned int)info, 
-        (unsigned int)cmd, _mtkfb_ioctl_spy(cmd), (unsigned int)arg);
+    //pr_info("mtkfb_ioctl, info=0x%08x, cmd=0x%08x(%s), arg=0x%08x\n", (unsigned int)info, 
+    //    (unsigned int)cmd, _mtkfb_ioctl_spy(cmd), (unsigned int)arg);
 
     switch (cmd)
     {
@@ -2343,7 +2433,7 @@ static int mtkfb_ioctl(struct file *file, struct fb_info *info, unsigned int cmd
             return -EFAULT;
         }
         MTKFB_LOG("MTKFB_GET_DISPLAY_IF_INFORMATION display_id=%d\n", displayid);
-        if (displayid > MTKFB_MAX_DISPLAY_COUNT) {
+        if ((displayid < 0) || (displayid >= MTKFB_MAX_DISPLAY_COUNT)) {
             MTKFB_LOG("[FB]: invalid display id:%d \n", displayid);
             return -EFAULT;
         }
@@ -2425,12 +2515,12 @@ static int mtkfb_ioctl(struct file *file, struct fb_info *info, unsigned int cmd
 
         DISP_PrepareSuspend();
         // Wait for disp finished.
-        //if (wait_event_interruptible_timeout(disp_done_wq, !disp_running, HZ/10) == 0)
-	if (wait_event_interruptible_timeout(_dsi_wait_vm_done_queue, !_IsEngineBusy(), HZ/10))
+        /* [PLATFORM]-Mod-BEGIN by TCTSZ.yaohui.zeng, 2015/04/15,MTK patch,fix FB suspend/resume DSI issue*/
+        if(wait_event_interruptible_timeout(_dsi_wait_vm_done_queue, !_IsEngineBusy(), HZ/10)==0 )
         {
             pr_info("[FB Driver] Wait disp finished timeout in early_suspend\n");
         }
-
+		/* [PLATFORM]-Mod-END by TCTSZ.yaohui.zeng, 2015/04/15*/
         DISP_CHECK_RET(DISP_PauseVsync(TRUE));
         DISP_CHECK_RET(DISP_PanelEnable(FALSE));
         DISP_CHECK_RET(DISP_PowerEnable(FALSE));
@@ -2495,6 +2585,22 @@ static int mtkfb_ioctl(struct file *file, struct fb_info *info, unsigned int cmd
         ret = DISP_ConfigImmediateUpdate((BOOL)arg);
         sem_early_suspend_cnt++;
         up(&sem_early_suspend);
+        return (r);
+    }
+
+    case MTKFB_CAPTURE_FRAMEBUFFER:
+    {
+        unsigned int pbuf = 0;
+        if (copy_from_user(&pbuf, (void __user *)arg, sizeof(pbuf)))
+        {
+            MTKFB_LOG("[FB]: copy_from_user failed! line:%d \n", __LINE__);
+            r = -EFAULT;
+        }
+        else
+        {
+            mtkfb_capture_framebuffer(info, pbuf);
+        }
+
         return (r);
     }
 
@@ -2591,6 +2697,18 @@ static int mtkfb_ioctl(struct file *file, struct fb_info *info, unsigned int cmd
         hdmi_setorientation((int)arg);
 #endif
         return 0;
+    }
+    case MTKFB_META_RESTORE_SCREEN:
+    {
+        struct fb_var_screeninfo var;
+
+        if (copy_from_user(&var, argp, sizeof(var)))
+            return -EFAULT;
+
+        info->var.yoffset = var.yoffset;
+        init_framebuffer(info);
+
+        return mtkfb_pan_display_impl(&var, info);
     }
 
     case MTKFB_GET_INTERFACE_TYPE:
@@ -3324,6 +3442,13 @@ static void mtkfb_shutdown(struct device *pdev)
     sem_early_suspend_cnt--;
 
     is_early_suspended = TRUE;
+
+    /* [FIXBUG]-Mod-BEGIN by TCTSZ.leo.guo, PR#1000254 2015/05/18, Fix FB suspend/resume DSI cause recovery reboot failed issue*/
+    DISP_PrepareSuspend();
+    if(wait_event_interruptible_timeout(_dsi_wait_vm_done_queue, !_IsEngineBusy(), HZ/10) == 0)
+		pr_err("[FB Driver] Wait disp finished timeout in early_suspend\n");
+    /* [FIXBUG]-Mod-END by TCTSZ.leo.guo, 2015/05/18*/
+
     DISP_CHECK_RET(DISP_PanelEnable(FALSE));
     DISP_CHECK_RET(DISP_PowerEnable(FALSE));
 
@@ -3441,8 +3566,7 @@ static void mtkfb_early_suspend(struct early_suspend *h)
     DISP_PrepareSuspend();
 
     // Wait for disp finished.
-    //if (wait_event_interruptible_timeout(disp_done_wq, !disp_running, HZ/10) == 0)
-    if (wait_event_interruptible_timeout(_dsi_wait_vm_done_queue, !_IsEngineBusy(), HZ/10))
+    if (wait_event_interruptible_timeout(_dsi_wait_vm_done_queue, !_IsEngineBusy(), HZ/10) == 0)
     {
         pr_info("[FB Driver] Wait disp finished timeout in early_suspend\n");
     }

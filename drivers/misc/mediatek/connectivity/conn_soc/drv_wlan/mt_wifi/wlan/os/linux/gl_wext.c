@@ -462,7 +462,7 @@ const long channel_freq[] = {
 #define NUM_CHANNELS (sizeof(channel_freq) / sizeof(channel_freq[0]))
 
 #define MAX_SSID_LEN    32
-#define COUNTRY_CODE_LEN    10  /*country code length */
+
 
 /*******************************************************************************
 *                             D A T A   T Y P E S
@@ -1788,12 +1788,8 @@ wext_set_mlme (
 */
 /*----------------------------------------------------------------------------*/
 static int
-wext_set_scan (
-    IN struct net_device *prNetDev,
-    IN struct iw_request_info *prIwrInfo,
-    IN struct iw_scan_req *prIwScanReq,
-    IN char *pcExtra
-    )
+wext_set_scan(IN struct net_device *prNetDev,
+	      IN struct iw_request_info *prIwrInfo, IN struct iw_scan_req *prIwScanReq, IN char *pcExtra)
 {
     P_GLUE_INFO_T prGlueInfo = NULL;
     WLAN_STATUS rStatus = WLAN_STATUS_SUCCESS;
@@ -1808,9 +1804,8 @@ wext_set_scan (
 
 #if WIRELESS_EXT > 17
     /* retrieve SSID */
-    if(prIwScanReq) {
-        essid_len = prIwScanReq->essid_len;
-    }
+	if (prIwScanReq)
+		essid_len = prIwScanReq->essid_len;
 #endif
 
     init_completion(&prGlueInfo->rScanComp);
@@ -2556,7 +2551,7 @@ wext_get_essid (
 
     kalMemFree(prSsid, VIR_MEM_TYPE, sizeof(PARAM_SSID_T));
 
-    return rStatus;
+    return 0;
 } /* wext_get_essid */
 
 
@@ -3916,7 +3911,7 @@ wext_set_country (
     P_GLUE_INFO_T   prGlueInfo;
     WLAN_STATUS     rStatus;
     UINT_32         u4BufLen;
-    UINT_8          aucCountry[COUNTRY_CODE_LEN];
+    UINT_8          aucCountry[2];
 
     ASSERT(prNetDev);
 
@@ -3924,18 +3919,17 @@ wext_set_country (
      * and "COUNTRY JP"
      */
     if (FALSE == GLUE_CHK_PR2(prNetDev, iwr) ||
-        !iwr->u.data.pointer || iwr->u.data.length != COUNTRY_CODE_LEN) {
+        !iwr->u.data.pointer || iwr->u.data.length < 10) {
         return -EINVAL;
     }
     prGlueInfo = *((P_GLUE_INFO_T *) netdev_priv(prNetDev));
 
-    if (copy_from_user(aucCountry, iwr->u.data.pointer, COUNTRY_CODE_LEN)) {
-        return -EFAULT;
-    }
+    aucCountry[0] = *((PUINT_8)iwr->u.data.pointer + 8);
+    aucCountry[1] = *((PUINT_8)iwr->u.data.pointer + 9);
 
     rStatus = kalIoctl(prGlueInfo,
         wlanoidSetCountryCode,
-        &aucCountry[COUNTRY_CODE_LEN - 2],
+        &aucCountry[0],
         2,
         FALSE,
         FALSE,
@@ -4121,27 +4115,26 @@ wext_support_ioctl (
             ret = wext_set_scan(prDev, NULL, NULL, NULL);
         }
 #if WIRELESS_EXT > 17
-        else if (iwr->u.data.length == sizeof(struct iw_scan_req)) {
-           prIwScanReq = kalMemAlloc(sizeof(struct iw_scan_req), VIR_MEM_TYPE);
-           if (!prIwScanReq) {
-               ret = -ENOMEM;
-               break;
-           }
+		else if (iwr->u.data.length == sizeof(struct iw_scan_req)) {
+			prIwScanReq = kalMemAlloc(iwr->u.data.length, VIR_MEM_TYPE);
+			if (!prIwScanReq) {
+				ret = -ENOMEM;
+				break;
+			}
 
-           if (copy_from_user(prIwScanReq, iwr->u.data.pointer, sizeof(struct iw_scan_req))) {
-               ret = -EFAULT;
-           } else {
-               if (prIwScanReq->essid_len > IW_ESSID_MAX_SIZE)
-                   prIwScanReq->essid_len = IW_ESSID_MAX_SIZE;
+			if (copy_from_user(prIwScanReq, iwr->u.data.pointer, iwr->u.data.length)) {
+				ret = -EFAULT;
+			} else {
+				if (prIwScanReq->essid_len > IW_ESSID_MAX_SIZE)
+					prIwScanReq->essid_len = IW_ESSID_MAX_SIZE;
+				ret = wext_set_scan(prDev, NULL, prIwScanReq, &(prIwScanReq->essid[0]));
+			}
 
-               ret = wext_set_scan(prDev, NULL, prIwScanReq, &(prIwScanReq->essid[0]));
-           }
-
-           kalMemFree(prIwScanReq, VIR_MEM_TYPE, sizeof(struct iw_scan_req));
-           prIwScanReq = NULL;
-        }
+			kalMemFree(prIwScanReq, VIR_MEM_TYPE, iwr->u.data.length);
+			prIwScanReq = NULL;
+		}
 #endif
-		  else {
+		else {
             ret = -EINVAL;
         }
         break;
@@ -4192,8 +4185,7 @@ wext_support_ioctl (
 
 #if 1
     case SIOCSIWESSID: /* 0x8B1A, set SSID (network name) */
-    u4ExtraSize = iwr->u.essid.length;
-        if (u4ExtraSize > IW_ESSID_MAX_SIZE) {
+        if (iwr->u.essid.length > IW_ESSID_MAX_SIZE) {
             ret = -E2BIG;
             break;
         }
@@ -4210,7 +4202,7 @@ wext_support_ioctl (
 
         if (copy_from_user(prExtraBuf,
                 iwr->u.essid.pointer,
-                u4ExtraSize)) {
+                iwr->u.essid.length)) {
                 ret = -EFAULT;
         }
         else {
@@ -4228,19 +4220,19 @@ wext_support_ioctl (
 #endif
 
     case SIOCGIWESSID: /* 0x8B1B, get SSID */
-        u4ExtraSize = iwr->u.essid.length;
         if (!iwr->u.essid.pointer) {
             ret = -EINVAL;
             break;
         }
 
-        if (u4ExtraSize != IW_ESSID_MAX_SIZE && u4ExtraSize != IW_ESSID_MAX_SIZE + 1) {
-            DBGLOG(INIT, ERROR, ("[wifi] iwr->u.essid.length: %ld error\n", u4ExtraSize));
+        if (iwr->u.essid.length < IW_ESSID_MAX_SIZE) {
+        DBGLOG(INIT, INFO, ("[wifi] iwr->u.essid.length:%d too small\n",
+                iwr->u.essid.length));
             ret = -E2BIG;   /* let caller try larger buffer */
             break;
         }
 
-        prExtraBuf = kalMemAlloc(IW_ESSID_MAX_SIZE + 1, VIR_MEM_TYPE);
+        prExtraBuf = kalMemAlloc(IW_ESSID_MAX_SIZE, VIR_MEM_TYPE);
         if (!prExtraBuf) {
             ret = -ENOMEM;
             break;
@@ -4255,7 +4247,7 @@ wext_support_ioctl (
             }
         }
 
-        kalMemFree(prExtraBuf, VIR_MEM_TYPE, IW_ESSID_MAX_SIZE + 1);
+        kalMemFree(prExtraBuf, VIR_MEM_TYPE, IW_ESSID_MAX_SIZE);
         prExtraBuf = NULL;
 
         break;
@@ -4299,25 +4291,25 @@ wext_support_ioctl (
     case SIOCSIWENCODE: /* 0x8B2A, set encoding token & mode */
         /* Only DISABLED case has NULL pointer and length == 0 */
         if (iwr->u.encoding.pointer) {
-            u4ExtraSize = iwr->u.encoding.length;
-            if (u4ExtraSize > 16) {
+            if (iwr->u.encoding.length > 16) {
                 ret = -E2BIG;
                 break;
             }
 
+            u4ExtraSize = iwr->u.encoding.length;
             prExtraBuf = kalMemAlloc(u4ExtraSize, VIR_MEM_TYPE);
-            if (!prExtraBuf) {
-                ret = -ENOMEM;
-                break;
-            }
+        if (!prExtraBuf) {
+            ret = -ENOMEM;
+            break;
+        }
 
-            if (copy_from_user(prExtraBuf,
+        if (copy_from_user(prExtraBuf,
                 iwr->u.encoding.pointer,
-                u4ExtraSize)) {
+                iwr->u.encoding.length)) {
                 ret = -EFAULT;
             }
         }
-        else {
+        else if (iwr->u.encoding.length != 0) {
             ret = -EINVAL;
             break;
         }
@@ -4351,14 +4343,13 @@ wext_support_ioctl (
             P_GLUE_INFO_T prGlueInfo = *((P_GLUE_INFO_T *) netdev_priv(prDev));
             if (1 /* wlanQueryWapiMode(prGlueInfo->prAdapter) */) {
                 /* Fixed length structure */
-                u4ExtraSize = iwr->u.data.length;
-
 #if CFG_SUPPORT_WAPI
-                if (u4ExtraSize > 42 /* The max wapi ie buffer */) {
+                if (iwr->u.data.length > 42 /* The max wapi ie buffer */) {
                     ret = -EINVAL;
                     break;
                 }
 #endif
+                u4ExtraSize = iwr->u.data.length;
                 if (u4ExtraSize) {
                     prExtraBuf = kalMemAlloc(u4ExtraSize, VIR_MEM_TYPE);
                     if (!prExtraBuf) {
@@ -4367,7 +4358,7 @@ wext_support_ioctl (
                     }
                     if (copy_from_user(prExtraBuf,
                         iwr->u.data.pointer,
-                        u4ExtraSize)) {
+                        iwr->u.data.length)) {
                         ret = -EFAULT;
                     }
                     else {
@@ -4431,11 +4422,6 @@ wext_support_ioctl (
     case SIOCSIWENCODEEXT: /* 0x8B34, set extended encoding token & mode */
         if (iwr->u.encoding.pointer) {
             u4ExtraSize = iwr->u.encoding.length;
-            if (u4ExtraSize > sizeof(struct iw_encode_ext)) {
-                ret = -EINVAL;
-                break;
-            }
-
             prExtraBuf = kalMemAlloc(u4ExtraSize, VIR_MEM_TYPE);
             if (!prExtraBuf) {
                 ret = -ENOMEM;
@@ -4444,11 +4430,11 @@ wext_support_ioctl (
 
             if (copy_from_user(prExtraBuf,
                     iwr->u.encoding.pointer,
-                    u4ExtraSize)) {
+                    iwr->u.encoding.length)) {
                 ret = -EFAULT;
             }
         }
-        else {
+        else if (iwr->u.encoding.length != 0) {
             ret = -EINVAL;
             break;
         }
@@ -4586,7 +4572,7 @@ wext_support_ioctl (
                 prExtraBuf = NULL;
             }
         }
-        else {
+        else if (iwr->u.data.length != 0) {
             ret = -EINVAL;
             break;
         }

@@ -16,6 +16,6 @@ struct acc_hw {
 	int power_vio_vol;	/*!< the VIO Power Voltage used by the chip */
     bool is_batch_supported;
 };
-extern struct acc_hw *get_cust_acc_hw2(void);
+
 extern struct acc_hw *get_cust_acc_hw(void);
 #endif

@@ -47,7 +47,7 @@
 /*----------------------------------------------------------------------------*/
 //#define CONFIG_KXTJ2_1009_LOWPASS   /*apply low pass filter on output*/       
 #define SW_CALIBRATION
-
+//#define USE_EARLY_SUSPEND
 /*----------------------------------------------------------------------------*/
 #define KXTJ2_1009_AXIS_X          0
 #define KXTJ2_1009_AXIS_Y          1
@@ -56,7 +56,6 @@
 #define KXTJ2_1009_DATA_LEN        6
 #define KXTJ2_1009_DEV_NAME        "KXTJ2_1009"
 /*----------------------------------------------------------------------------*/
-#define CONFIG_MTK_AUTO_DETECT_ACCELEROMETER
 
 /*----------------------------------------------------------------------------*/
 static const struct i2c_device_id kxtj2_1009_i2c_id[] = {{KXTJ2_1009_DEV_NAME,0},{}};
@@ -69,13 +68,9 @@ static struct i2c_board_info __initdata i2c_kxtj2_1009={ I2C_BOARD_INFO(KXTJ2_10
 /*----------------------------------------------------------------------------*/
 static int kxtj2_1009_i2c_probe(struct i2c_client *client, const struct i2c_device_id *id); 
 static int kxtj2_1009_i2c_remove(struct i2c_client *client);
-static int kxtj2_1009_i2c_detect(struct i2c_client *client, int kind, struct i2c_board_info *info);
-#ifdef CONFIG_MTK_AUTO_DETECT_ACCELEROMETER
-extern int hwmsen_gsensor_add(struct sensor_init_info* obj); 
-
-#endif
-static int  kxtj2_1009_local_init(void);
-static int kxtj2_1009_remove_(void);
+static int kxtj2_1009_i2c_detect(struct i2c_client *client/*, int kind*/, struct i2c_board_info *info);
+static int kxtj2_1009_suspend(struct i2c_client *client, pm_message_t msg);
+static int kxtj2_1009_resume(struct i2c_client *client);
 
 /*----------------------------------------------------------------------------*/
 typedef enum {
@@ -128,7 +123,7 @@ struct kxtj2_1009_i2c_data {
     struct data_filter      fir;
 #endif 
     /*early suspend*/
-#if defined(CONFIG_HAS_EARLYSUSPEND)
+#if defined(CONFIG_HAS_EARLYSUSPEND) && defined(USE_EARLY_SUSPEND)
     struct early_suspend    early_drv;
 #endif     
 };
@@ -141,19 +136,12 @@ static struct i2c_driver kxtj2_1009_i2c_driver = {
 	.probe      		= kxtj2_1009_i2c_probe,
 	.remove    			= kxtj2_1009_i2c_remove,
 	.detect				= kxtj2_1009_i2c_detect,
-#if !defined(CONFIG_HAS_EARLYSUSPEND)    
+#if !defined(CONFIG_HAS_EARLYSUSPEND) || !defined(USE_EARLY_SUSPEND)
     .suspend            = kxtj2_1009_suspend,
     .resume             = kxtj2_1009_resume,
 #endif
 	.id_table = kxtj2_1009_i2c_id,
 //	.address_data = &kxtj2_1009_addr_data,
-};
-
-static struct sensor_init_info kxtj2_1009_init_info = {
-		.name = "kxtj2_1009",
-		.init = kxtj2_1009_local_init,
-		.uninit = kxtj2_1009_remove_,
-	
 };
 
 /*----------------------------------------------------------------------------*/
@@ -165,7 +153,8 @@ static GSENSOR_VECTOR3D gsensor_gain;
 static char selftestRes[8]= {0}; 
 static DEFINE_MUTEX(kxtj2_1009_mutex);
 static bool enable_status = false;
-extern struct acc_hw *get_cust_acc_hw(void);
+
+
 /*----------------------------------------------------------------------------*/
 #define GSE_TAG                  "[Gsensor] "
 #define GSE_FUN(f)               printk( GSE_TAG"%s\n", __FUNCTION__)
@@ -215,7 +204,7 @@ static void KXTJ2_1009_power(struct acc_hw *hw, unsigned int on)
 static int KXTJ2_1009_SetDataResolution(struct kxtj2_1009_i2c_data *obj)
 {
 	int err;
-	u8  databuf[2], reso;
+	u8  databuf[2];
 	bool cur_sensor_power = sensor_power;
 
 	KXTJ2_1009_SetPowerMode(obj->client, false);
@@ -254,16 +243,12 @@ static int KXTJ2_1009_ReadData(struct i2c_client *client, s16 data[KXTJ2_1009_AX
 	u8 buf[KXTJ2_1009_DATA_LEN] = {0};
 	int err = 0;
 	int i;
-	int tmp=0;
-	u8 ofs[3];
-
-
 
 	if(NULL == client)
 	{
 		err = -EINVAL;
 	}
-	else if(err = hwmsen_read_block(client, addr, buf, 0x06))
+	else if((err = hwmsen_read_block(client, addr, buf, 0x06)) != 0)
 	{
 		GSE_ERR("error: %d\n", err);
 	}
@@ -351,30 +336,28 @@ static int KXTJ2_1009_ReadData(struct i2c_client *client, s16 data[KXTJ2_1009_AX
 /*----------------------------------------------------------------------------*/
 static int KXTJ2_1009_ReadOffset(struct i2c_client *client, s8 ofs[KXTJ2_1009_AXES_NUM])
 {    
-	int err;
+	int err = 0;
 
 	ofs[1]=ofs[2]=ofs[0]=0x00;
 
 	printk("offesx=%x, y=%x, z=%x",ofs[0],ofs[1],ofs[2]);
 	
-	return err;    
+	return err;
 }
 /*----------------------------------------------------------------------------*/
 static int KXTJ2_1009_ResetCalibration(struct i2c_client *client)
 {
 	struct kxtj2_1009_i2c_data *obj = i2c_get_clientdata(client);
-	u8 ofs[4]={0,0,0,0};
-	int err;
+	int err = 0;
 
 	memset(obj->cali_sw, 0x00, sizeof(obj->cali_sw));
 	memset(obj->offset, 0x00, sizeof(obj->offset));
-	return err;    
+	return err;
 }
 /*----------------------------------------------------------------------------*/
 static int KXTJ2_1009_ReadCalibration(struct i2c_client *client, int dat[KXTJ2_1009_AXES_NUM])
 {
     struct kxtj2_1009_i2c_data *obj = i2c_get_clientdata(client);
-    int err;
     int mul;
 
 	#ifdef SW_CALIBRATION
@@ -398,7 +381,10 @@ static int KXTJ2_1009_ReadCalibrationEx(struct i2c_client *client, int act[KXTJ2
 {  
 	/*raw: the raw calibration data; act: the actual calibration data*/
 	struct kxtj2_1009_i2c_data *obj = i2c_get_clientdata(client);
+    #ifdef SW_CALIBRATION
+    #else
 	int err;
+    #endif
 	int mul;
 
  
@@ -430,10 +416,13 @@ static int KXTJ2_1009_WriteCalibration(struct i2c_client *client, int dat[KXTJ2_
 	struct kxtj2_1009_i2c_data *obj = i2c_get_clientdata(client);
 	int err;
 	int cali[KXTJ2_1009_AXES_NUM], raw[KXTJ2_1009_AXES_NUM];
-	int lsb = kxtj2_1009_offset_resolution.sensitivity;
+#ifdef SW_CALIBRATION
+#else
+    int lsb = kxtj2_1009_offset_resolution.sensitivity;
 	int divisor = obj->reso->sensitivity/lsb;
+#endif
 
-	if(err = KXTJ2_1009_ReadCalibrationEx(client, cali, raw))	/*offset will be updated in obj->offset*/
+	if(0 != (err = KXTJ2_1009_ReadCalibrationEx(client, cali, raw)))	/*offset will be updated in obj->offset*/
 	{ 
 		GSE_ERR("read offset fail, %d\n", err);
 		return err;
@@ -531,8 +520,6 @@ static int KXTJ2_1009_SetPowerMode(struct i2c_client *client, bool enable)
 	u8 databuf[2];    
 	int res = 0;
 	u8 addr = KXTJ2_1009_REG_POWER_CTL;
-	struct kxtj2_1009_i2c_data *obj = i2c_get_clientdata(client);
-	
 	
 	if(enable == sensor_power)
 	{
@@ -779,7 +766,7 @@ static int KXTJ2_1009_ReadSensorData(struct i2c_client *client, char *buf, int b
 		}
 	}*/
 
-	if(res = KXTJ2_1009_ReadData(client, obj->data))
+	if(0 != (res = KXTJ2_1009_ReadData(client, obj->data)))
 	{        
 		GSE_ERR("I2C error: ret value=%d", res);
 		return -3;
@@ -830,7 +817,7 @@ static int KXTJ2_1009_ReadRawData(struct i2c_client *client, char *buf)
 		return EINVAL;
 	}
 	
-	if(res = KXTJ2_1009_ReadData(client, obj->data))
+	if(0 != (res = KXTJ2_1009_ReadData(client, obj->data)))
 	{        
 		GSE_ERR("I2C error: ret value=%d", res);
 		return EIO;
@@ -900,12 +887,13 @@ static int KXTJ2_1009_InitSelfTest(struct i2c_client *client)
 		return KXTJ2_1009_SUCCESS;
 }
 /*----------------------------------------------------------------------------*/
+#if 0
 static int KXTJ2_1009_JudgeTestResult(struct i2c_client *client, s32 prv[KXTJ2_1009_AXES_NUM], s32 nxt[KXTJ2_1009_AXES_NUM])
 {
 
     int res=0;
 	u8 test_result=0;
-    if(res = hwmsen_read_byte(client, 0x0c, &test_result))
+    if(0 != (res = hwmsen_read_byte(client, 0x0c, &test_result)))
         return res;
 
 	printk("test_result = %x \n",test_result);
@@ -916,6 +904,7 @@ static int KXTJ2_1009_JudgeTestResult(struct i2c_client *client, s32 prv[KXTJ2_1
     }
     return res;
 }
+#endif
 /*----------------------------------------------------------------------------*/
 static ssize_t show_chipinfo_value(struct device_driver *ddri, char *buf)
 {
@@ -930,7 +919,7 @@ static ssize_t show_chipinfo_value(struct device_driver *ddri, char *buf)
 	KXTJ2_1009_ReadChipInfo(client, strbuf, KXTJ2_1009_BUFSIZE);
 	return snprintf(buf, PAGE_SIZE, "%s\n", strbuf);        
 }
-
+#if 0
 static ssize_t gsensor_init(struct device_driver *ddri, char *buf, size_t count)
 	{
 		struct i2c_client *client = kxtj2_1009_i2c_client;
@@ -944,9 +933,7 @@ static ssize_t gsensor_init(struct device_driver *ddri, char *buf, size_t count)
 		kxtj2_1009_init_client(client, 1);
 		return snprintf(buf, PAGE_SIZE, "%s\n", strbuf);			
 	}
-
-
-
+#endif
 /*----------------------------------------------------------------------------*/
 static ssize_t show_sensordata_value(struct device_driver *ddri, char *buf)
 {
@@ -962,7 +949,7 @@ static ssize_t show_sensordata_value(struct device_driver *ddri, char *buf)
 	//KXTJ2_1009_ReadRawData(client, strbuf);
 	return snprintf(buf, PAGE_SIZE, "%s\n", strbuf);            
 }
-
+#if 0
 static ssize_t show_sensorrawdata_value(struct device_driver *ddri, char *buf, size_t count)
 	{
 		struct i2c_client *client = kxtj2_1009_i2c_client;
@@ -977,7 +964,7 @@ static ssize_t show_sensorrawdata_value(struct device_driver *ddri, char *buf, s
 		KXTJ2_1009_ReadRawData(client, strbuf);
 		return snprintf(buf, PAGE_SIZE, "%s\n", strbuf);			
 	}
-
+#endif
 /*----------------------------------------------------------------------------*/
 static ssize_t show_cali_value(struct device_driver *ddri, char *buf)
 {
@@ -996,11 +983,11 @@ static ssize_t show_cali_value(struct device_driver *ddri, char *buf)
 
 
 
-	if(err = KXTJ2_1009_ReadOffset(client, obj->offset))
+	if(0 != (err = KXTJ2_1009_ReadOffset(client, obj->offset)))
 	{
 		return -EINVAL;
 	}
-	else if(err = KXTJ2_1009_ReadCalibration(client, tmp))
+	else if(0 != (err = KXTJ2_1009_ReadCalibration(client, tmp)))
 	{
 		return -EINVAL;
 	}
@@ -1023,7 +1010,7 @@ static ssize_t show_cali_value(struct device_driver *ddri, char *buf)
     }
 }
 /*----------------------------------------------------------------------------*/
-static ssize_t store_cali_value(struct device_driver *ddri, char *buf, size_t count)
+static ssize_t store_cali_value(struct device_driver *ddri, const char *buf, size_t count)
 {
 	struct i2c_client *client = kxtj2_1009_i2c_client;  
 	int err, x, y, z;
@@ -1031,7 +1018,7 @@ static ssize_t store_cali_value(struct device_driver *ddri, char *buf, size_t co
 
 	if(!strncmp(buf, "rst", 3))
 	{
-		if(err = KXTJ2_1009_ResetCalibration(client))
+		if(0 != (err = KXTJ2_1009_ResetCalibration(client)))
 		{
 			GSE_ERR("reset offset err = %d\n", err);
 		}	
@@ -1041,7 +1028,7 @@ static ssize_t store_cali_value(struct device_driver *ddri, char *buf, size_t co
 		dat[KXTJ2_1009_AXIS_X] = x;
 		dat[KXTJ2_1009_AXIS_Y] = y;
 		dat[KXTJ2_1009_AXIS_Z] = z;
-		if(err = KXTJ2_1009_WriteCalibration(client, dat))
+		if(0 != (err = KXTJ2_1009_WriteCalibration(client, dat)))
 		{
 			GSE_ERR("write calibration err = %d\n", err);
 		}		
@@ -1057,32 +1044,26 @@ static ssize_t store_cali_value(struct device_driver *ddri, char *buf, size_t co
 static ssize_t show_self_value(struct device_driver *ddri, char *buf)
 {
 	struct i2c_client *client = kxtj2_1009_i2c_client;
-	struct kxtj2_1009_i2c_data *obj;
 
 	if(NULL == client)
 	{
 		GSE_ERR("i2c client is null!!\n");
 		return 0;
 	}
-
-	//obj = i2c_get_clientdata(client);
 	
     return snprintf(buf, 8, "%s\n", selftestRes);
 }
 /*----------------------------------------------------------------------------*/
-static ssize_t store_self_value(struct device_driver *ddri, char *buf, size_t count)
+static ssize_t store_self_value(struct device_driver *ddri, const char *buf, size_t count)
 {   /*write anything to this register will trigger the process*/
 	struct item{
 	s16 raw[KXTJ2_1009_AXES_NUM];
 	};
 	
 	struct i2c_client *client = kxtj2_1009_i2c_client;  
-	int idx, res, num;
+	int res, num;
 	struct item *prv = NULL, *nxt = NULL;
-	s32 avg_prv[KXTJ2_1009_AXES_NUM] = {0, 0, 0};
-	s32 avg_nxt[KXTJ2_1009_AXES_NUM] = {0, 0, 0};
 	u8 data;
-
 
 	if(1 != sscanf(buf, "%d", &num))
 	{
@@ -1153,7 +1134,7 @@ static ssize_t show_selftest_value(struct device_driver *ddri, char *buf)
 	return snprintf(buf, PAGE_SIZE, "%d\n", atomic_read(&obj->selftest));
 }
 /*----------------------------------------------------------------------------*/
-static ssize_t store_selftest_value(struct device_driver *ddri, char *buf, size_t count)
+static ssize_t store_selftest_value(struct device_driver *ddri, const char *buf, size_t count)
 {
 	struct kxtj2_1009_i2c_data *obj = obj_i2c_data;
 	int tmp;
@@ -1212,7 +1193,7 @@ static ssize_t show_firlen_value(struct device_driver *ddri, char *buf)
 #endif
 }
 /*----------------------------------------------------------------------------*/
-static ssize_t store_firlen_value(struct device_driver *ddri, char *buf, size_t count)
+static ssize_t store_firlen_value(struct device_driver *ddri, const char *buf, size_t count)
 {
 #ifdef CONFIG_KXTJ2_1009_LOWPASS
 	struct i2c_client *client = kxtj2_1009_i2c_client;  
@@ -1258,7 +1239,7 @@ static ssize_t show_trace_value(struct device_driver *ddri, char *buf)
 	return res;    
 }
 /*----------------------------------------------------------------------------*/
-static ssize_t store_trace_value(struct device_driver *ddri, char *buf, size_t count)
+static ssize_t store_trace_value(struct device_driver *ddri, const char *buf, size_t count)
 {
 	struct kxtj2_1009_i2c_data *obj = obj_i2c_data;
 	int trace;
@@ -1337,23 +1318,19 @@ static u8 i2c_dev_reg =0 ;
 
 static ssize_t show_register(struct device_driver *pdri, char *buf)
 {
-	int input_value;
-		
 	printk("i2c_dev_reg is 0x%2x \n", i2c_dev_reg);
 
 	return 0;
 }
 
-static ssize_t store_register(struct device_driver *ddri, char *buf, size_t count)
+static ssize_t store_register(struct device_driver *ddri, const char *buf, size_t count)
 {
-	unsigned long input_value;
-
 	i2c_dev_reg = simple_strtoul(buf, NULL, 16);
 	printk("set i2c_dev_reg = 0x%2x \n", i2c_dev_reg);
 
 	return 0;
 }
-static ssize_t store_register_value(struct device_driver *ddri, char *buf, size_t count)
+static ssize_t store_register_value(struct device_driver *ddri, const char *buf, size_t count)
 {
 	struct kxtj2_1009_i2c_data *obj = obj_i2c_data;
 	u8 databuf[2];  
@@ -1363,7 +1340,7 @@ static ssize_t store_register_value(struct device_driver *ddri, char *buf, size_
 	memset(databuf, 0, sizeof(u8)*2);    
 
 	input_value = simple_strtoul(buf, NULL, 16);
-	//nydelprintk("input_value = 0x%2x \n", input_value);
+	printk("input_value = 0x%2x \n", (unsigned int)input_value);
 
 	if(NULL == obj)
 	{
@@ -1441,7 +1418,7 @@ static int kxtj2_1009_create_attr(struct device_driver *driver)
 
 	for(idx = 0; idx < num; idx++)
 	{
-		if(err = driver_create_file(driver, kxtj2_1009_attr_list[idx]))
+		if(0 != (err = driver_create_file(driver, kxtj2_1009_attr_list[idx])))
 		{            
 			GSE_ERR("driver_create_file (%s) = %d\n", kxtj2_1009_attr_list[idx]->attr.name, err);
 			break;
@@ -1471,7 +1448,7 @@ static int kxtj2_1009_delete_attr(struct device_driver *driver)
 }
 
 /*----------------------------------------------------------------------------*/
-static int gsensor_operate(void* self, uint32_t command, void* buff_in, int size_in,
+int gsensor_operate(void* self, uint32_t command, void* buff_in, int size_in,
 		void* buff_out, int size_out, int* actualout)
 {
 	int err = 0;
@@ -1744,7 +1721,7 @@ static long kxtj2_1009_unlocked_ioctl(struct file *file, unsigned int cmd,unsign
 				err = -EINVAL;
 				break;	  
 			}
-			if(err = KXTJ2_1009_ReadCalibration(client, cali))
+			if(0 != (err = KXTJ2_1009_ReadCalibration(client, cali)))
 			{
 				break;
 			}
@@ -1786,7 +1763,7 @@ static struct miscdevice kxtj2_1009_device = {
 	.fops = &kxtj2_1009_fops,
 };
 /*----------------------------------------------------------------------------*/
-#ifndef CONFIG_HAS_EARLYSUSPEND
+#if !defined(CONFIG_HAS_EARLYSUSPEND) || !defined(USE_EARLY_SUSPEND)
 /*----------------------------------------------------------------------------*/
 static int kxtj2_1009_suspend(struct i2c_client *client, pm_message_t msg) 
 {
@@ -1801,12 +1778,14 @@ static int kxtj2_1009_suspend(struct i2c_client *client, pm_message_t msg)
 			GSE_ERR("null pointer!!\n");
 			return -EINVAL;
 		}
+        mutex_lock(&kxtj2_1009_mutex);
 		atomic_set(&obj->suspend, 1);
-		if(err = KXTJ2_1009_SetPowerMode(obj->client, false))
+		if(0 != (err = KXTJ2_1009_SetPowerMode(obj->client, false)))
 		{
 			GSE_ERR("write power control fail!!\n");
-			return;
+			return -1;
 		}
+        mutex_unlock(&kxtj2_1009_mutex);
 
 		//sensor_power = false;      
 		KXTJ2_1009_power(obj->hw, 0);
@@ -1827,17 +1806,19 @@ static int kxtj2_1009_resume(struct i2c_client *client)
 	}
 
 	KXTJ2_1009_power(obj->hw, 1);
-	if(err = kxtj2_1009_init_client(client, 0))
+    mutex_lock(&kxtj2_1009_mutex);
+	if(0 != (err = kxtj2_1009_init_client(client, 0)))
 	{
 		GSE_ERR("initialize client fail!!\n");
 		return err;        
 	}
 	atomic_set(&obj->suspend, 0);
+    mutex_unlock(&kxtj2_1009_mutex);
 
 	return 0;
 }
 /*----------------------------------------------------------------------------*/
-#else /*CONFIG_HAS_EARLY_SUSPEND is defined*/
+#else //!defined(CONFIG_HAS_EARLYSUSPEND) || !defined(USE_EARLY_SUSPEND)
 /*----------------------------------------------------------------------------*/
 static void kxtj2_1009_early_suspend(struct early_suspend *h) 
 {
@@ -1887,19 +1868,15 @@ static void kxtj2_1009_late_resume(struct early_suspend *h)
 	mutex_unlock(&kxtj2_1009_mutex);
 }
 /*----------------------------------------------------------------------------*/
-#endif /*CONFIG_HAS_EARLYSUSPEND*/
+#endif //!defined(CONFIG_HAS_EARLYSUSPEND) || !defined(USE_EARLY_SUSPEND)
 /*----------------------------------------------------------------------------*/
-static int kxtj2_1009_i2c_detect(struct i2c_client *client, int kind, struct i2c_board_info *info) 
+static int kxtj2_1009_i2c_detect(struct i2c_client *client/*, int kind*/, struct i2c_board_info *info) 
 {    
 	strcpy(info->type, KXTJ2_1009_DEV_NAME);
 	return 0;
 }
 
-//extern char *g_gsensor_name;
-static char loaded = -1;
 /*----------------------------------------------------------------------------*/
-
-char *KXTJ2_1009_NAME = "KXTJ2_1009";
 static int kxtj2_1009_i2c_probe(struct i2c_client *client, const struct i2c_device_id *id)
 {
 	struct i2c_client *new_client;
@@ -1918,7 +1895,7 @@ static int kxtj2_1009_i2c_probe(struct i2c_client *client, const struct i2c_devi
 
 	obj->hw = get_cust_acc_hw();
 	
-	if(err = hwmsen_get_convert(obj->hw->direction, &obj->cvt))
+	if(0 != (err = hwmsen_get_convert(obj->hw->direction, &obj->cvt)))
 	{
 		GSE_ERR("invalid direction: %d\n", obj->hw->direction);
 		goto exit;
@@ -1951,22 +1928,19 @@ static int kxtj2_1009_i2c_probe(struct i2c_client *client, const struct i2c_devi
 
 	kxtj2_1009_i2c_client = new_client;	
 
-	if(err = kxtj2_1009_init_client(new_client, 1))
+	if(0 != (err = kxtj2_1009_init_client(new_client, 1)))
 	{
 		goto exit_init_failed;
 	}
 	
 
-	if(err = misc_register(&kxtj2_1009_device))
+	if(0 != (err = misc_register(&kxtj2_1009_device)))
 	{
 		GSE_ERR("kxtj2_1009_device register failed\n");
 		goto exit_misc_device_register_failed;
 	}
-	#ifndef CONFIG_MTK_AUTO_DETECT_ACCELEROMETER
+
 	if(0 != (err = kxtj2_1009_create_attr(&kxtj2_1009_gsensor_driver.driver)))
-	#else
-	if(0 != (err = kxtj2_1009_create_attr(&(kxtj2_1009_init_info.platform_diver_addr->driver))))
-	#endif
 	{
 		GSE_ERR("create attribute err = %d\n", err);
 		goto exit_create_attr_failed;
@@ -1975,20 +1949,19 @@ static int kxtj2_1009_i2c_probe(struct i2c_client *client, const struct i2c_devi
 	sobj.self = obj;
     sobj.polling = 1;
     sobj.sensor_operate = gsensor_operate;
-	if(err = hwmsen_attach(ID_ACCELEROMETER, &sobj))
+	if(0 != (err = hwmsen_attach(ID_ACCELEROMETER, &sobj)))
 	{
 		GSE_ERR("attach fail = %d\n", err);
 		goto exit_kfree;
 	}
 
-#ifdef CONFIG_HAS_EARLYSUSPEND
+#if defined(CONFIG_HAS_EARLYSUSPEND) && defined(USE_EARLY_SUSPEND)
 	obj->early_drv.level    = EARLY_SUSPEND_LEVEL_DISABLE_FB - 1,
 	obj->early_drv.suspend  = kxtj2_1009_early_suspend,
 	obj->early_drv.resume   = kxtj2_1009_late_resume,    
 	register_early_suspend(&obj->early_drv);
 #endif 
-	//g_gsensor_name = KXTJ2_1009_DEV_NAME;	//yutianqiang add for HardwareInfo 2014-5-8
-	loaded = 0;
+
 	GSE_LOG("%s: OK\n", __func__);    
 	return 0;
 
@@ -2008,22 +1981,21 @@ static int kxtj2_1009_i2c_probe(struct i2c_client *client, const struct i2c_devi
 static int kxtj2_1009_i2c_remove(struct i2c_client *client)
 {
 	int err = 0;	
-	#ifndef CONFIG_MTK_AUTO_DETECT_ACCELEROMETER
+	
 	if(0 != (err = kxtj2_1009_delete_attr(&kxtj2_1009_gsensor_driver.driver)))
-	#else
-	if(0 != (err = kxtj2_1009_delete_attr(&(kxtj2_1009_init_info.platform_diver_addr->driver))))
-	#endif
 	{
 		GSE_ERR("kxtj2_1009_delete_attr fail: %d\n", err);
 	}
 	
-	if(err = misc_deregister(&kxtj2_1009_device))
+	if(0 != (err = misc_deregister(&kxtj2_1009_device)))
 	{
 		GSE_ERR("misc_deregister fail: %d\n", err);
 	}
 
-	if(err = hwmsen_detach(ID_ACCELEROMETER))
-	    
+	if(0 != (err = hwmsen_detach(ID_ACCELEROMETER)))
+    {
+		GSE_ERR("hwmsen_detach fail: %d\n", err);
+	}    
 
 	kxtj2_1009_i2c_client = NULL;
 	i2c_unregister_device(client);
@@ -2055,36 +2027,6 @@ static int kxtj2_1009_remove(struct platform_device *pdev)
     i2c_del_driver(&kxtj2_1009_i2c_driver);
     return 0;
 }
-static int kxtj2_1009_remove_(void)
-{
-    struct acc_hw *hw = get_cust_acc_hw();
-
-    GSE_FUN();    
-    KXTJ2_1009_power(hw, 0);    
-    i2c_del_driver(&kxtj2_1009_i2c_driver);
-    return 0;
-}
-
-static int  kxtj2_1009_local_init(void)
-{
-    struct acc_hw *hw = get_cust_acc_hw();
-	//printk("fwq loccal init+++\n");
-
-	KXTJ2_1009_power(hw, 1);
-	if(i2c_add_driver(&kxtj2_1009_i2c_driver))
-	{
-		GSE_ERR("add driver error\n");
-		return -1;
-	}
-	if(loaded != 0 )
-	{
-	   return -1;
-	}
-	//printk("fwq loccal init---\n");
-	return 0;
-}
-
-
 /*----------------------------------------------------------------------------*/
 static struct platform_driver kxtj2_1009_gsensor_driver = {
 	.probe      = kxtj2_1009_probe,
@@ -2099,31 +2041,21 @@ static struct platform_driver kxtj2_1009_gsensor_driver = {
 static int __init kxtj2_1009_init(void)
 {
 	struct acc_hw *hw = get_cust_acc_hw();
-	GSE_FUN();
+    GSE_FUN();
 	GSE_LOG("%s: i2c_number=%d\n", __func__,hw->i2c_num);
-	mdelay(5);
-	hwPowerOn(MT6323_POWER_LDO_VGP1,VOL_2800,"lcm");
-	mdelay(5);
 	i2c_register_board_info(hw->i2c_num, &i2c_kxtj2_1009, 1);
-	
-#ifdef CONFIG_MTK_AUTO_DETECT_ACCELEROMETER
-	hwmsen_gsensor_add(&kxtj2_1009_init_info);
-#else
 	if(platform_driver_register(&kxtj2_1009_gsensor_driver))
 	{
 		GSE_ERR("failed to register driver");
 		return -ENODEV;
 	}
-#endif
 	return 0;    
 }
 /*----------------------------------------------------------------------------*/
 static void __exit kxtj2_1009_exit(void)
 {
 	GSE_FUN();
-	#ifndef CONFIG_MTK_AUTO_DETECT_ACCELEROMETER
 	platform_driver_unregister(&kxtj2_1009_gsensor_driver);
-	#endif
 }
 /*----------------------------------------------------------------------------*/
 module_init(kxtj2_1009_init);

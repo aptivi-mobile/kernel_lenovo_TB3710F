@@ -1409,8 +1409,8 @@ static ssize_t fm_proc_write(struct file *file, const char *buffer, size_t count
 }
 
 //#define FM_DEV_STATIC_ALLOC
-//#define FM_DEV_MAJOR    193
-//static int FM_major = FM_DEV_MAJOR;	/* dynamic allocation */
+/* #define FM_DEV_MAJOR    193 */
+/*static int FM_major = FM_DEV_MAJOR; */	/* dynamic allocation */
 
 static fm_s32 fm_cdev_setup(struct fm *fm)
 {

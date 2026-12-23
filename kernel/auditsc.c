@@ -69,7 +69,6 @@
 #include <linux/fs_struct.h>
 #include <linux/compat.h>
 #include <linux/uaccess.h>
-
 #include "audit.h"
 
 /* flags stating the success for a syscall */
@@ -469,7 +468,7 @@ static int audit_filter_rules(struct task_struct *tsk,
 
 		switch (f->type) {
 		case AUDIT_PID:
-			result = audit_comparator(task_tgid_nr(tsk), f->op, f->val);
+			result = audit_comparator(tsk->pid, f->op, f->val);
 			break;
 		case AUDIT_PPID:
 			if (ctx) {
@@ -1013,8 +1012,7 @@ static int audit_log_pid_context(struct audit_context *context, pid_t pid,
 }
 
 static void audit_log_execve_info(struct audit_context *context,
-				  struct audit_buffer **ab,
-				  struct audit_aux_data_execve *axi)
+				 struct audit_buffer **ab)
 {
 	long len_max;
 	long len_rem;
@@ -1028,17 +1026,12 @@ static void audit_log_execve_info(struct audit_context *context,
 	unsigned int arg;
 	char *buf_head;
 	char *buf;
-	const char __user *p;
+	const char __user *p = (const char __user *)current->mm->arg_start;
 
 	/* NOTE: this buffer needs to be large enough to hold all the non-arg
 	 *       data we put in the audit record for this argument (see the
 	 *       code below) ... at this point in time 96 is plenty */
 	char abuf[96];
-
-	if (axi->mm != current->mm)
-		return; /* execve failed, no additional info */
-
-	p = (const char __user *)axi->mm->arg_start;
 
 	/* NOTE: we set MAX_EXECVE_AUDIT_LEN to a rather arbitrary limit, the
 	 *       current value of 7500 is not as important as the fact that it
@@ -1055,7 +1048,7 @@ static void audit_log_execve_info(struct audit_context *context,
 	}
 	buf = buf_head;
 
-	audit_log_format(*ab, "argc=%d", axi->argc);
+	audit_log_format(*ab, "argc=%d", context->execve.argc);
 
 	len_rem = len_max;
 	len_buf = 0;
@@ -1064,6 +1057,7 @@ static void audit_log_execve_info(struct audit_context *context,
 	encode = false;
 	iter = 0;
 	arg = 0;
+
 	do {
 		/* NOTE: we don't ever want to trust this value for anything
 		 *       serious, but the audit record format insists we
@@ -1116,6 +1110,7 @@ static void audit_log_execve_info(struct audit_context *context,
 
 			/* length of the buffer in the audit record? */
 			len_abuf = (encode ? len_buf * 2 : len_buf + 2);
+
 		}
 
 		/* write as much as we can to the audit log */
@@ -1184,7 +1179,7 @@ static void audit_log_execve_info(struct audit_context *context,
 			require_data = true;
 			encode = false;
 		}
-	} while (arg < axi->argc);
+	} while (arg < context->execve.argc);
 
 	/* NOTE: the caller handles the final audit_log_end() call */
 
@@ -1332,8 +1327,7 @@ static void audit_log_exit(struct audit_context *context, struct task_struct *ts
 		switch (aux->type) {
 
 		case AUDIT_EXECVE: {
-			struct audit_aux_data_execve *axi = (void *)aux;
-			audit_log_execve_info(context, &ab, axi);
+			audit_log_execve_info(context, &ab);
 			break; }
 
 		case AUDIT_BPRM_FCAPS: {
@@ -2001,7 +1995,7 @@ int audit_set_loginuid(kuid_t loginuid)
 			audit_log_format(ab, "login pid=%d uid=%u "
 				"old auid=%u new auid=%u"
 				" old ses=%u new ses=%u",
-				task_tgid_nr(task),
+				task->pid,
 				from_kuid(&init_user_ns, task_uid(task)),
 				from_kuid(&init_user_ns, task->loginuid),
 				from_kuid(&init_user_ns, loginuid),
@@ -2209,7 +2203,7 @@ void __audit_ptrace(struct task_struct *t)
 {
 	struct audit_context *context = current->audit_context;
 
-	context->target_pid = task_tgid_nr(t);
+	context->target_pid = t->pid;
 	context->target_auid = audit_get_loginuid(t);
 	context->target_uid = task_uid(t);
 	context->target_sessionid = audit_get_sessionid(t);
@@ -2234,7 +2228,7 @@ int __audit_signal_info(int sig, struct task_struct *t)
 
 	if (audit_pid && t->tgid == audit_pid) {
 		if (sig == SIGTERM || sig == SIGHUP || sig == SIGUSR1 || sig == SIGUSR2) {
-			audit_sig_pid = task_tgid_nr(tsk);
+			audit_sig_pid = tsk->pid;
 			if (uid_valid(tsk->loginuid))
 				audit_sig_uid = tsk->loginuid;
 			else
@@ -2339,7 +2333,7 @@ void __audit_log_capset(pid_t pid,
 		       const struct cred *new, const struct cred *old)
 {
 	struct audit_context *context = current->audit_context;
-	context->capset.pid = task_tgid_nr(current);
+	context->capset.pid = pid;
 	context->capset.cap.effective   = new->cap_effective;
 	context->capset.cap.inheritable = new->cap_effective;
 	context->capset.cap.permitted   = new->cap_permitted;
@@ -2370,7 +2364,7 @@ static void audit_log_task(struct audit_buffer *ab)
 			 from_kgid(&init_user_ns, gid),
 			 sessionid);
 	audit_log_task_context(ab);
-	audit_log_format(ab, " pid=%d comm=", task_tgid_nr(current));
+	audit_log_format(ab, " pid=%d comm=", current->pid);
 	audit_log_untrustedstring(ab, current->comm);
 }
 

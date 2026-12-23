@@ -29,7 +29,7 @@ static bool gCmdqTestSecure = false;
 
 extern unsigned long msleep_interruptible(unsigned int msecs);
 
-#if 0
+#ifdef _CMDQ_TEST_PROC_
 static struct proc_dir_entry *gCmdqTestProcEntry;
 #endif
 
@@ -2516,7 +2516,7 @@ static struct file_operations cmdq_fops = {
 
 static int __init cmdq_test_init(void)
 {
-#if 0
+#ifdef _CMDQ_TEST_PROC_
 	CMDQ_MSG("cmdq_test_init\n");
 
 	/* Mout proc entry for debug */
@@ -2532,7 +2532,7 @@ static int __init cmdq_test_init(void)
 
 static void __exit cmdq_test_exit(void)
 {
-#if 0
+#ifdef _CMDQ_TEST_PROC_
 	CMDQ_MSG("cmdq_test_exit\n");
 	if (NULL != gCmdqTestProcEntry) {
 		proc_remove(gCmdqTestProcEntry);

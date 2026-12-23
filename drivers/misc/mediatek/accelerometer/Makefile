@@ -17,13 +17,8 @@ endif
 ifeq ($(CONFIG_MTK_BMA222E),y)
 obj-y   +=  bma222E/
 endif
-# er_gong
-ifeq ($(CONFIG_MTK_BMA2XX_NEW),y)
-obj-y   +=  bma2xx_new/
-endif
-# yi_gong
-ifeq ($(CONFIG_MTK_KXTJ2_1009),y)
-obj-y   +=  KXTJ2_1009/
+ifeq ($(CONFIG_MTK_BMA2XX),y)
+obj-y   +=  bma2xx/
 endif
 ifeq ($(CONFIG_MTK_BMA222E_NEW),y)
 obj-y   +=  bma222E-new/
@@ -43,6 +38,10 @@ endif
 
 ifeq ($(CONFIG_MTK_MPU6515A),y)
 obj-y   +=  mpu6515/
+endif
+
+ifeq ($(CONFIG_MTK_KXTJ2_1009),y)
+obj-y   +=  KXTJ2_1009/
 endif
 
 ifeq ($(CONFIG_MTK_KXTJ2_1009_NEW),y)

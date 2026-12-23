@@ -332,7 +332,6 @@ ssize_t WIFI_write(struct file *filp, const char __user *buf, size_t count, loff
     struct net_device *netdev = NULL;
     PARAM_CUSTOM_P2P_SET_STRUC_T p2pmode;
     INT32 wait_cnt = 0;
-    int copy_size = 0;
 
     down(&wr_mtx);
     if (count <= 0) {
@@ -340,9 +339,8 @@ ssize_t WIFI_write(struct file *filp, const char __user *buf, size_t count, loff
         goto done;
     }
 
-    copy_size = min(sizeof(local) - 1, count);
-    if (0 == copy_from_user(local, buf, copy_size)) {
-
+    if (0 == copy_from_user(local, buf, (count > sizeof(local)) ? sizeof(local) : count)) {
+        local[11] = 0;
         WIFI_INFO_FUNC("WIFI_write %s\n", local);
 
         if (local[0] == '0') {
@@ -393,15 +391,12 @@ ssize_t WIFI_write(struct file *filp, const char __user *buf, size_t count, loff
                 WIFI_INFO_FUNC("WIFI is already power on!\n");
                 retval = count;
                 goto done;
-            } 
-#if 0		
-		else if (powered == 2) {
+            } else if (powered == 2) {
             	/* workaround for wifi turn off fail. otherwise, 
             	   will KE in register_netdevice with wrong dev->state */
                 WIFI_ERR_FUNC("WIFI turn off fail last time, can't turn on again!\n");
                 goto done;
             }
-#endif
 
             if (MTK_WCN_BOOL_FALSE == mtk_wcn_wmt_func_on(WMTDRV_TYPE_WIFI)) {
                 WIFI_ERR_FUNC("WMT turn on WIFI fail!\n");

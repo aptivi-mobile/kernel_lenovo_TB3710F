@@ -45,12 +45,6 @@ typedef enum {
 
 extern BOOTMODE g_boot_mode;
 extern BOOTMODE get_boot_mode(void);
-
-//Huangyisong_add 20130823 start
-extern BOOTMODE g_boot_mode_ex;
-extern BOOTMODE get_boot_mode_ex(void);
-//Huangyisong_add 20130823 end
-
 extern bool is_meta_mode(void);
 extern bool is_advanced_meta_mode(void);
 extern void set_boot_mode(BOOTMODE bm);

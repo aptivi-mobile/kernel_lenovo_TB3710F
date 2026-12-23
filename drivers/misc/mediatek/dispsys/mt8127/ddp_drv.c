@@ -1586,6 +1586,28 @@ static long disp_unlocked_ioctl(struct file *file, unsigned int cmd, unsigned lo
     DISP_DBG("cmd=0x%x, arg=0x%x \n", cmd, (unsigned int)arg);
     switch(cmd)
     {
+        case DISP_IOCTL_WRITE_REG:
+
+            if(copy_from_user(&wParams, (void *)arg, sizeof(DISP_WRITE_REG )))
+            {
+                DISP_ERR("DISP_IOCTL_WRITE_REG, copy_from_user failed\n");
+                return -EFAULT;
+            }
+
+            DISP_DBG("write  0x%x = 0x%x (0x%x)\n", wParams.reg, wParams.val, wParams.mask);
+            if(wParams.reg>DISPSYS_REG_ADDR_MAX || wParams.reg<DISPSYS_REG_ADDR_MIN)
+            {
+                DISP_ERR("reg write, addr invalid, addr min=0x%x, max=0x%x, addr=0x%x \n",
+                    DISPSYS_REG_ADDR_MIN,
+                    DISPSYS_REG_ADDR_MAX,
+                    wParams.reg);
+                return -EFAULT;
+            }
+
+            *(volatile unsigned int*)wParams.reg = (*(volatile unsigned int*)wParams.reg & ~wParams.mask) | (wParams.val & wParams.mask);
+            //mt65xx_reg_sync_writel(wParams.reg, value);
+            break;
+
         case DISP_IOCTL_READ_REG:
             if(copy_from_user(&rParams, (void *)arg, sizeof(DISP_READ_REG)))
             {
@@ -1610,6 +1632,29 @@ static long disp_unlocked_ioctl(struct file *file, unsigned int cmd, unsigned lo
                 DISP_ERR("DISP_IOCTL_READ_REG, copy_to_user failed\n");
                 return -EFAULT;
             }
+            break;
+
+        case DISP_IOCTL_READ_REG_TABLE:
+            if(copy_from_user(&rTableParams, (void *)arg, sizeof(DISP_READ_REG_TABLE)))
+            {
+                DISP_ERR("DISP_IOCTL_READ_REG_TABLE, copy_from_user failed\n");
+                return -EFAULT;
+            }
+
+            for (count=0; count<rTableParams.count; count++)
+            {
+                if(rTableParams.reg[count]>DISPSYS_REG_ADDR_MAX || rTableParams.reg[count]<DISPSYS_REG_ADDR_MIN)
+                {
+                    DISP_ERR("reg read, addr invalid, addr min=0x%x, max=0x%x, addr=0x%x \n",
+                        DISPSYS_REG_ADDR_MIN,
+                        DISPSYS_REG_ADDR_MAX,
+                        rTableParams.reg[count]);
+                    continue;
+                }
+
+                rTableParams.val[count] = (*(volatile unsigned int*)rTableParams.reg[count]) & rTableParams.mask[count];
+            }
+
             break;
 
         case DISP_IOCTL_WAIT_IRQ:
@@ -1795,6 +1840,28 @@ static long disp_unlocked_ioctl(struct file *file, unsigned int cmd, unsigned lo
                 DISP_ERR("disp driver : Copy to user error (result)\n");
                 return -EFAULT;
             }
+            break;
+
+        case DISP_IOCTL_GET_OVL:
+            DISP_DBG("DISP_IOCTL_GET_OVL! \n");
+            if(copy_from_user(&ovl_info, (void*)arg , sizeof(DISP_OVL_INFO)))
+            {
+                DISP_ERR("DISP_IOCTL_SET_INTR, copy_from_user failed, %d\n", ret);
+                return -EFAULT;
+            }
+
+            layer = ovl_info.layer;
+
+            spin_lock(&gOvlLock);
+            ovl_info = disp_layer_info[layer];
+            spin_unlock(&gOvlLock);
+
+            if(copy_to_user((void *)arg, &ovl_info, sizeof(DISP_OVL_INFO)))
+            {
+                DISP_ERR("disp driver : Copy to user error (result)\n");
+                return -EFAULT;
+            }
+
             break;
 
         case DISP_IOCTL_AAL_EVENTCTL:
@@ -2459,9 +2526,12 @@ static int disp_probe(struct platform_device *pdev)
         // enable CMDQ interrupt
         DISP_REG_SET(DISP_REG_CMDQ_THRx_IRQ_FLAG_EN(i),0x13); //SL TEST CMDQ time out
     }
+    
+    init_waitqueue_head(&disp_irq_log_wq);
+    mb();
 
     // Register IRQ
-    DISP_REGISTER_IRQ(MT6582_DISP_COLOR_IRQ_ID);
+    //DISP_REGISTER_IRQ(MT6582_DISP_COLOR_IRQ_ID);
     DISP_REGISTER_IRQ(MT6582_DISP_BLS_IRQ_ID);
     //DISP_REGISTER_IRQ(MT6582_DISP_OVL_IRQ_ID);
     DISP_REGISTER_IRQ(MT6582_DISP_WDMA_IRQ_ID);
@@ -2472,7 +2542,7 @@ static int disp_probe(struct platform_device *pdev)
     DISP_REGISTER_IRQ(MT6582_DISP_MUTEX_IRQ_ID);
     //DISP_REGISTER_IRQ(MT6582_G2D_IRQ_ID);
 
-    init_waitqueue_head(&disp_irq_log_wq);
+
     disp_irq_log_task = kthread_create(disp_irq_log_kthread_func, NULL, "disp_config_update_kthread");
     if (IS_ERR(disp_irq_log_task))
     {

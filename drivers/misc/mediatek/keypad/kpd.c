@@ -23,25 +23,6 @@
 #include <linux/of_irq.h>
 #endif
 
-#if 1 //def HQ_META_PWRKEY_3S_PRESS_POWEROFF   //add by lupingzhong for 3s poweroff in meta mode
-#include <mach/mt_pmic_wrap.h>
-#include <mach/mt_rtc_hw.h>
-#include <mach/mtk_rtc_hal.h>
-extern void mt_power_off(void);
-#define META_PWRKEY_LONG_PRESS_POWEROFF_TIME 3
-static struct hrtimer meta_poweroff_timer;
-static bool meta_poweroff_timer_started = false;
-#endif
-
-#ifdef CONFIG_TOUCHSCREEN_PREVENT_SLEEP
-#ifdef CONFIG_TOUCHSCREEN_SWEEP2WAKE
-#include <linux/input/sweep2wake.h>
-#endif
-#ifdef CONFIG_TOUCHSCREEN_DOUBLETAP2WAKE
-#include <linux/input/doubletap2wake.h>
-#endif
-#endif
-
 #define KPD_NAME	"mtk-kpd"
 #define MTK_KP_WAKESOURCE	/* this is for auto set wake up source */
 
@@ -281,14 +262,6 @@ static inline void kpd_update_aee_state(void)
 	}
 }
 
-#if 1 //def HQ_META_PWRKEY_LONG_PRESS_POWEROFF                      //add by yinliangliang for 3s poweroff in meta mode
-static enum hrtimer_restart meta_poweroff_func(struct hrtimer *timer){
-       mt_power_off();
-       return HRTIMER_NORESTART;
-}
-#endif
-
-
 static void kpd_aee_handler(u32 keycode, u16 pressed)
 {
 	if (pressed) {
@@ -384,31 +357,6 @@ void kpd_pwrkey_pmic_handler(unsigned long pressed)
 		return;
 	}
 	kpd_pmic_pwrkey_hal(pressed);
-#if 1 //def HQ_META_PWRKEY_LONG_PRESS_POWEROFF               //add by yinliangliang for 3s poweroff in meta mode
-        if(get_boot_mode() == META_BOOT){
-                if(0x1 == pressed){
-                        u32 spar0_read;
-                        u16 spar0;
-
-                        meta_poweroff_timer_started = true;
-                        hrtimer_start(&meta_poweroff_timer, 
-                                        ktime_set(META_PWRKEY_LONG_PRESS_POWEROFF_TIME, 0),
-                                        HRTIMER_MODE_REL);
-                        pwrap_read((u32)RTC_SPAR0, &spar0_read);
-                        spar0 = (u16)spar0_read;
-                        kpd_print("[WENDELL]-RTC_SPAR0  bit10 = %u\n", spar0 & (0x1 << 10));
-                        pwrap_write(RTC_SPAR0, spar0 | (0x1 << 10));
-                        kpd_print("[WENDELL]-meta_poweroff_timer started\n");
-                }else if(0x0 == pressed){
-                        if(meta_poweroff_timer_started){
-                                if(hrtimer_cancel(&meta_poweroff_timer))
-                                        kpd_print("[WENDELL]-try to cancel meta_poweroff_timer\n");
-                                meta_poweroff_timer_started = false;
-                                kpd_print("[WENDELL]-meta_poweroff_timer canceled\n");
-                        }       
-                }
-        }
-#endif
 }
 #endif
 
@@ -880,15 +828,6 @@ static int kpd_pdrv_probe(struct platform_device *pdev)
 	__set_bit(KPD_PMIC_RSTKEY_MAP, kpd_input_dev->keybit);
 #endif
 
-#ifdef CONFIG_TOUCHSCREEN_PREVENT_SLEEP
-#ifdef CONFIG_TOUCHSCREEN_SWEEP2WAKE
-	sweep2wake_setdev(kpd_input_dev);
-#endif
-#ifdef CONFIG_TOUCHSCREEN_DOUBLETAP2WAKE
-	doubletap2wake_setdev(kpd_input_dev);
-#endif
-#endif
-
 #ifdef KPD_KEY_MAP
 		__set_bit(KPD_KEY_MAP, kpd_input_dev->keybit);
 #endif
@@ -930,12 +869,6 @@ static int kpd_pdrv_probe(struct platform_device *pdev)
 #endif
 	hrtimer_init(&aee_timer, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
 	aee_timer.function = aee_timer_func;
-#if 1 //def HQ_META_PWRKEY_LONG_PRESS_POWEROFF              //add by yinliangliang for 3s poweroff in meta mode
-        if(get_boot_mode() == META_BOOT){
-                hrtimer_init(&meta_poweroff_timer, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
-                meta_poweroff_timer.function = meta_poweroff_func;
-        }
-#endif
 
 #if AEE_ENABLE_5_15
 	hrtimer_init(&aee_timer_5s, CLOCK_MONOTONIC, HRTIMER_MODE_REL);

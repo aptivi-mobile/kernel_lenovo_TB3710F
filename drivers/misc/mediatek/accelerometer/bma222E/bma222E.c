@@ -57,7 +57,6 @@
 #define BMA222_DATA_LEN        6
 #define BMA222_DEV_NAME        "BMA222"
 /*----------------------------------------------------------------------------*/
-#define CONFIG_MTK_AUTO_DETECT_ACCELEROMETER
 
 /*********/
 /*----------------------------------------------------------------------------*/
@@ -76,11 +75,6 @@ static int bma222_i2c_detect(struct i2c_client *client, struct i2c_board_info *i
 static int bma222_suspend(struct i2c_client *client, pm_message_t msg);
 static int bma222_resume(struct i2c_client *client);
 #endif
-#ifdef CONFIG_MTK_AUTO_DETECT_ACCELEROMETER
-extern int hwmsen_gsensor_add(struct sensor_init_info* obj); 
-#endif
-static int  bma222_local_init(void);
-static int bma222_remove_(void);
 /*----------------------------------------------------------------------------*/
 typedef enum {
     ADX_TRC_FILTER  = 0x01,
@@ -148,13 +142,6 @@ static struct i2c_driver bma222_i2c_driver = {
     .resume             = bma222_resume,
 #endif
 	.id_table = bma222_i2c_id,
-};
-
-static struct sensor_init_info bma222_init_info = {
-		.name = "bma222",
-		.init = bma222_local_init,
-		.uninit = bma222_remove_,
-	
 };
 
 /*----------------------------------------------------------------------------*/
@@ -1272,7 +1259,7 @@ static int bma222_delete_attr(struct device_driver *driver)
 }
 
 /*----------------------------------------------------------------------------*/
-static int gsensor_operate(void* self, uint32_t command, void* buff_in, int size_in,
+int gsensor_operate(void* self, uint32_t command, void* buff_in, int size_in,
 		void* buff_out, int size_out, int* actualout)
 {
 	int err = 0;
@@ -1742,8 +1729,6 @@ static int bma222_i2c_detect(struct i2c_client *client, struct i2c_board_info *i
 	return 0;
 }
 
-//extern char *g_gsensor_name;
-static char loaded = -1;
 /*----------------------------------------------------------------------------*/
 static int bma222_i2c_probe(struct i2c_client *client, const struct i2c_device_id *id)
 {
@@ -1814,11 +1799,7 @@ static int bma222_i2c_probe(struct i2c_client *client, const struct i2c_device_i
 		goto exit_misc_device_register_failed;
 	}
 
-	#ifndef CONFIG_MTK_AUTO_DETECT_ACCELEROMETER
-	if(0 != (err = bma222_create_attr(&bma222_gsensor_driver.driver)))
-	#else
-	if(0 != (err = bma222_create_attr(&(bma222_init_info.platform_diver_addr->driver))))
-	#endif
+	if((err = bma222_create_attr(&bma222_gsensor_driver.driver)))
 	{
 		GSE_ERR("create attribute err = %d\n", err);
 		goto exit_create_attr_failed;
@@ -1839,8 +1820,7 @@ static int bma222_i2c_probe(struct i2c_client *client, const struct i2c_device_i
 	obj->early_drv.resume   = bma222_late_resume,    
 	register_early_suspend(&obj->early_drv);
 #endif 
-        //g_gsensor_name = BMA222_DEV_NAME;	
-	loaded = 0;
+
 	GSE_LOG("%s: OK\n", __func__);    
 	return 0;
 
@@ -1861,11 +1841,7 @@ static int bma222_i2c_remove(struct i2c_client *client)
 {
 	int err = 0;	
 	
-	#ifndef CONFIG_MTK_AUTO_DETECT_ACCELEROMETER
-	if(0 != (err = bma222_delete_attr(&bma222_gsensor_driver.driver)))
-	#else
-	if(0 != (err = bma222_delete_attr(&(bma222_init_info.platform_diver_addr->driver))))
-	#endif
+	if((err = bma222_delete_attr(&bma222_gsensor_driver.driver)))
 	{
 		GSE_ERR("bma150_delete_attr fail: %d\n", err);
 	}
@@ -1908,36 +1884,6 @@ static int bma222_remove(struct platform_device *pdev)
     i2c_del_driver(&bma222_i2c_driver);
     return 0;
 }
-
-static int bma222_remove_(void)
-{
-    struct acc_hw *hw = get_cust_acc_hw();
-
-    GSE_FUN();    
-    BMA222_power(hw, 0);    
-    i2c_del_driver(&bma222_i2c_driver);
-    return 0;
-}
-
-static int  bma222_local_init(void)
-{
-    struct acc_hw *hw = get_cust_acc_hw();
-	//printk("fwq loccal init+++\n");
-
-	BMA222_power(hw, 1);
-	if(i2c_add_driver(&bma222_i2c_driver))
-	{
-		GSE_ERR("add driver error\n");
-		return -1;
-	}
-	if(loaded != 0 )
-	{
-	   return -1;
-	}
-	//printk("fwq loccal init---\n");
-	return 0;
-}
-
 /*----------------------------------------------------------------------------*/
 #if 1
 #ifdef CONFIG_OF
@@ -1977,24 +1923,18 @@ static int __init bma222_init(void)
 	struct acc_hw *hw = get_cust_acc_hw();
 	GSE_LOG("%s: i2c_number=%d\n", __func__,hw->i2c_num);
 	i2c_register_board_info(hw->i2c_num, &i2c_BMA222, 1);
-	#ifdef CONFIG_MTK_AUTO_DETECT_ACCELEROMETER
-	hwmsen_gsensor_add(&bma222_init_info);
-#else
 	if(platform_driver_register(&bma222_gsensor_driver))
 	{
 		GSE_ERR("failed to register driver");
 		return -ENODEV;
 	}
-#endif
 	return 0;    
 }
 /*----------------------------------------------------------------------------*/
 static void __exit bma222_exit(void)
 {
 	GSE_FUN();
-	#ifndef CONFIG_MTK_AUTO_DETECT_ACCELEROMETER
 	platform_driver_unregister(&bma222_gsensor_driver);
-	#endif
 }
 /*----------------------------------------------------------------------------*/
 module_init(bma222_init);

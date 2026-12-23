@@ -134,12 +134,6 @@ static unsigned long timer_pre = 0;
 static unsigned long timer_pos = 0; 
 #define LONG_PWRKEY_PRESS_TIME 		500*1000000    //500ms
 #endif
-
-#ifdef CONFIG_HQ_BOOT_WITH_VIBRATOR
-BOOL kernel_vibrate_flag = false; //vibration flag in MTK_KERNEL_POWER_OFF_CHARGING mode
-BOOL pwrkey_pressed_flag = false;//Powerkey pressed flag for vibration in MTK_KERNEL_POWER_OFF_CHARGING mode
-#endif 
-
 //==============================================================================
 // PMIC lock/unlock APIs
 //==============================================================================
@@ -284,7 +278,7 @@ int PMIC_IMM_GetOneChannelValue(int dwChannel, int deCount, int trimd)
 
 	    //Duo to HW limitation
 	    if(dwChannel!=8)
-	    usleep_range(300, 300);
+	    udelay(300);
 
 	    count=0;
 	    ret_data=0;
@@ -643,34 +637,6 @@ void watchdog_int_handler(void)
     ret=pmic_config_interface(INT_STATUS0,0x1,0x1,4);    
 }
 
-#ifdef CONFIG_HQ_BOOT_WITH_VIBRATOR
-	void Enable_Vibrator(void){
-	 printk("[kernel:pmic_mt6323] >>> Enable_Vibrator()\r\n");
-     kernel_vibrate_flag = true;//set vibration flag
-     //setting vibration amplitude
-     pmic_config_interface( (kal_uint32)(DIGLDO_CON40),
-                             0x07,
-                             (kal_uint32)(PMIC_RG_VIBR_VOSEL_MASK),
-                             (kal_uint32)(PMIC_RG_VIBR_VOSEL_SHIFT)
-	                         );
-
-     pmic_config_interface( (kal_uint32)(DIGLDO_CON39),
-                             0x01,
-                             (kal_uint32)(PMIC_RG_VIBR_EN_MASK),
-                             (kal_uint32)(PMIC_RG_VIBR_EN_SHIFT)
-	                         );
-}
-
-void Disable_Vibrator(void){
-	printk("[kernel:pmic_mt6323] >>> Disable_Vibrator()\r\n");
-     pmic_config_interface( (kal_uint32)(DIGLDO_CON39),
-                             0x00,
-                             (kal_uint32)(PMIC_RG_VIBR_EN_MASK),
-                             (kal_uint32)(PMIC_RG_VIBR_EN_SHIFT)
-	                         );
-}
-#endif 
-
 extern void kpd_pwrkey_pmic_handler(unsigned long pressed);
 
 void pwrkey_int_handler(void)
@@ -685,9 +651,6 @@ void pwrkey_int_handler(void)
 #if defined (CONFIG_MTK_KERNEL_POWER_OFF_CHARGING)
 		if(g_boot_mode == KERNEL_POWER_OFF_CHARGING_BOOT && timer_pre != 0)
 		{
-				#ifdef CONFIG_HQ_BOOT_WITH_VIBRATOR
-					pwrkey_pressed_flag = false;
-				#endif
 				timer_pos = sched_clock();
 				if(timer_pos - timer_pre >= LONG_PWRKEY_PRESS_TIME)
 				{
@@ -710,11 +673,6 @@ void pwrkey_int_handler(void)
 #if defined (CONFIG_MTK_KERNEL_POWER_OFF_CHARGING)
 		if(g_boot_mode == KERNEL_POWER_OFF_CHARGING_BOOT)
 		{
-            xlog_printk(ANDROID_LOG_INFO, "Power/PMIC", "[pwrkey_int_handler] Press pwrkey IPOD charging\n");
-			#ifdef CONFIG_HQ_BOOT_WITH_VIBRATOR
-				pwrkey_pressed_flag = true;
-			#endif
-			
 			timer_pre = sched_clock();
 		}
 #endif

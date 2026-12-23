@@ -650,7 +650,7 @@ static struct platform_driver bq24296_user_space_driver = {
 };
 
 #ifndef BQ24296_BUSNUM
-#define BQ24296_BUSNUM 2
+#define BQ24296_BUSNUM 1
 #endif
 
 static struct i2c_board_info __initdata i2c_bq24296 = { I2C_BOARD_INFO("bq24296", (0xd6>>1))};

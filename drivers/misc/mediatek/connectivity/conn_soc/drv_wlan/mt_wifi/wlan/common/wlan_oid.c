@@ -7678,7 +7678,7 @@ wlanoidSet802dot11PowerSaveProfile (
             }
         }
     }
-	ePowerMode = Param_PowerModeCAM;
+
     status = nicConfigPowerSaveProfile(
         prAdapter,
         NETWORK_TYPE_AIS_INDEX,

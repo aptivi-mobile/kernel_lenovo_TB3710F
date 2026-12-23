@@ -343,8 +343,8 @@ static int g_block_size;
 static u32 PAGES_PER_BLOCK = 255;
 static bool g_bSyncOrToggle = false;
 static int g_iNFI2X_CLKSRC = ARMPLL;
-extern unsigned int flash_number;
-extern flashdev_info_t gen_FlashTable_p[MAX_FLASH];
+//extern unsigned int flash_number;
+//extern flashdev_info_t gen_FlashTable_p[MAX_FLASH];
 extern int part_num;
 
 #if CFG_2CS_NAND
@@ -6709,6 +6709,10 @@ static int mtk_nand_resume(struct platform_device *pdev)
 //	struct nand_chip *chip = mtd->priv;
 	//struct gFeatureSet *feature_set = &(devinfo.feature_set.FeatureSet); //for test
 	//int val = -1;   // for test
+        //[BUGFIX]-Add-BEGIN by SCDTABLET.(lilin.liu@jrdcom.com), PR981151,981152 04/24/2015
+        u32 timeout = 2000;
+        bool ret = true;
+        //[BUGFIX]-Add-END by SCDTABLET.(lilin.liu@jrdcom.com)
 
 #ifdef CONFIG_PM
 
@@ -6721,7 +6725,22 @@ static int mtk_nand_resume(struct platform_device *pdev)
 			#else
 			hwPowerOn(MT6323_POWER_LDO_VMCH, VOL_3300, "NFI");
 			#endif
-			mtk_nand_device_reset();
+
+                        //[BUGFIX]-Add-BEGIN by SCDTABLET.(lilin.liu@jrdcom.com), PR981151,981152 04/24/2015
+                        MSG(INIT, "[NFI] Resume Add extera 1ms Delay and wait for device reset ready !\n");
+                        mdelay(1);
+                        while (timeout--){
+                            ret = mtk_nand_device_reset();
+                            if(ret == true)
+                                break;
+
+                            udelay(100); //total 200ms polling nand reset status
+                        }
+
+                        if(ret == false){
+                            MSG(INIT, "[NFI] Resume Error, device reset failed here!\n");
+                        }
+                        //[BUGFIX]-Add-END by SCDTABLET.(lilin.liu@jrdcom.com)
             DRV_WriteReg16(NFI_CNFG_REG16 ,host->saved_para.sNFI_CNFG_REG16);
             DRV_WriteReg16(NFI_PAGEFMT_REG16 ,host->saved_para.sNFI_PAGEFMT_REG16);
             DRV_WriteReg32(NFI_CON_REG16 ,host->saved_para.sNFI_CON_REG16);

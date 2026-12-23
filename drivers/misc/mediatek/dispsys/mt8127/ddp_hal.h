@@ -92,6 +92,7 @@ struct disp_path_config_mem_out_struct
     unsigned int dirty;
 	unsigned int outFormat; 
     unsigned int dstAddr;
+    unsigned int dstPitch;
     struct DISP_REGION srcROI;        // ROI
     unsigned int security;
 	int ion_fd;

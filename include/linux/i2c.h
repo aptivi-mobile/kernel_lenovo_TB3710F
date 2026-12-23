@@ -48,11 +48,13 @@ extern struct device_type i2c_adapter_type;
 #define I2C_HS_FLAG   (0x0400)
 #define I2C_ENEXT_FLAG (0x0200)
 #define I2C_DISEXT_FLAG (0x0000)
+#define I2C_PUSHPULL_FLAG (0x0100)
 #define I2C_POLL_FLAG (0x4000)
-#define I2C_CH2_FLAG	(0x8000)
+#define I2C_CH2_FLAG	(0x2000)
+
 
 #define I2C_POLLING_FLAG (0x00000001)
-#define I2C_PUSHPULL_FLAG (0x00000002)
+//#define I2C_PUSHPULL_FLAG (0x00000002)
 #define I2C_3DCAMERA_FLAG (0x00000004)
 #define I2C_DIRECTION_FLAG (0x00000008)
 #endif

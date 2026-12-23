@@ -2139,6 +2139,7 @@ void console_unlock(void)
     int org_loglevel = console_loglevel;
 #endif
 
+
 	if (console_suspended) {
 		up(&console_sem);
 		return;

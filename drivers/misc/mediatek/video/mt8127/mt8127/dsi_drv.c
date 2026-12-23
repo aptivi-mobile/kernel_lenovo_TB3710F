@@ -34,7 +34,10 @@ static wait_queue_head_t _dsi_wait_queue;
 static wait_queue_head_t _dsi_dcs_read_wait_queue;
 static wait_queue_head_t _dsi_wait_bta_te;
 static wait_queue_head_t _dsi_wait_ext_te;
+/* [PLATFORM]-Mod-BEGIN by TCTSZ.yaohui.zeng, 2015/04/15,MTK patch,fix FB suspend/resume DSI issue*/
 wait_queue_head_t _dsi_wait_vm_done_queue;
+/* [PLATFORM]-Mod-END by TCTSZ.yaohui.zeng, 2015/04/15*/
+
 #endif
 //static unsigned int _dsi_reg_update_wq_flag = 0;
 static DECLARE_WAIT_QUEUE_HEAD(_dsi_reg_update_wq);
@@ -445,6 +448,7 @@ void DSI_InitVSYNC(unsigned int vsync_interval)
 #endif
 }
 
+/* [PLATFORM]-Mod-BEGIN by TCTSZ.yaohui.zeng, 2015/04/15,MTK patch,fix FB suspend/resume DSI issue*/
 BOOL _IsEngineBusy(void)
 {
     DSI_INT_STATUS_REG status;
@@ -455,13 +459,15 @@ BOOL _IsEngineBusy(void)
         return TRUE;
     return FALSE;
 }
+/* [PLATFORM]-Mod-END by TCTSZ.yaohui.zeng, 2015/04/15*/
 
 
 static void _WaitForEngineNotBusy(void)
 {
     int timeOut;
 #if ENABLE_DSI_INTERRUPT
-    long int time;
+   
+ long int time;
     static const long WAIT_TIMEOUT = 2 * HZ;    // 2 sec
 #endif
 
@@ -3407,17 +3413,10 @@ UINT32 DSI_dcs_read_lcm_reg_v2(UINT8 cmd, UINT8 *buffer, UINT8 buffer_size)
 
        t0.CONFG = 0x04;        ///BTA
        t0.Data0 = cmd;
-	   #if 0
        if (buffer_size < 0x3)
            t0.Data_ID = DSI_DCS_READ_PACKET_ID;
        else
            t0.Data_ID = DSI_GERNERIC_READ_LONG_PACKET_ID;
-	   #endif
-	   
-#if 1   // liguangxian_1121
-	   t0.Data_ID = DSI_DCS_READ_PACKET_ID;
-#endif
-
        t0.Data1 = 0;
 
        OUTREG32(&DSI_CMDQ_REG->data[0], AS_UINT32(&t0));
@@ -3565,8 +3564,7 @@ UINT32 DSI_dcs_read_lcm_reg_v2(UINT8 cmd, UINT8 *buffer, UINT8 buffer_size)
           if(dsi_log_on)
           DISP_LOG_PRINT(ANDROID_LOG_WARN, "DSI", " DSI read long packet size: %d\n", recv_data_cnt);
 #endif
-          //  memcpy((void*)buffer, (void*)&read_data1, recv_data_cnt);
-            memcpy((void*)buffer, (void*)&read_data1, buffer_size); // liguangxian_1121
+           memcpy((void*)buffer, (void*)&read_data1, recv_data_cnt);
        }
        else
        {

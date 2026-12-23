@@ -29,7 +29,7 @@
 #include <mach/dfo_boot_default.h>
 #include <linux/aee.h>
 #include <linux/mrdump.h>
-#ifdef CONFIG_MTK_MTD_NAND
+#if 0//#ifdef CONFIG_MTK_MTD_NAND
 #include <mach/nand_device_define.h>
 #include <mach/mt_partitioninfo.h>
 #endif
@@ -44,7 +44,7 @@ extern void adjust_kernel_cmd_line_setting_for_console(char*, char*);
 unsigned int mtk_get_max_DRAM_size(void);
 resource_size_t get_actual_DRAM_size(void);
 
-#ifdef CONFIG_MTK_MTD_NAND
+#if 0//#ifdef CONFIG_MTK_MTD_NAND
 struct tag_pt_info otp_info;
 struct tag_pt_info bmt_info;
 unsigned int flash_number;
@@ -289,6 +289,14 @@ static struct kobject sn_kobj;
 static ssize_t sn_show(char *buf){
     return snprintf(buf, 4096, "%s\n", serial_number);
 }
+//[FEATURE]-Add-BEGIN by SCDTABLET.(meiqin),04/14/2015,modify SN 
+static ssize_t sn_store(char *buf, size_t count){
+    memset(serial_number, 0,sizeof(serial_number));
+    memcpy(serial_number,buf,count);
+    return count;
+}
+//[FEATURE]-Add-END  by SCDTABLET.(meiqin)
+
 
 struct sysinfo_attribute sn_attr = {
 #if (LINUX_VERSION_CODE < KERNEL_VERSION(2,6,36))
@@ -297,7 +305,9 @@ struct sysinfo_attribute sn_attr = {
     .attr = {"serial_number", 0644},
 #endif
     .show = sn_show,
-    .store = NULL
+//[FEATURE]-Mod-BEGIN by SCDTABLET.(meiqin),04/14/2015,modify SN 
+    .store = sn_store,
+//[FEATURE]-Mod-END  by SCDTABLET.(meiqin)
 };
 
 static ssize_t sysinfo_show(struct kobject *kobj, struct attribute *attr, char *buf)
@@ -1160,7 +1170,7 @@ static int __init parse_tag_devinfo_data_fixup(const struct tag *tags)
 	return 0;
 }
 
-#ifdef CONFIG_MTK_MTD_NAND
+#if 0//#ifdef CONFIG_MTK_MTD_NAND
 int __init parse_tag_partition_fixup(const struct tag *tags)
 {
 	
@@ -1257,14 +1267,6 @@ void mt_fixup(struct tag *tags, char **cmdline, struct meminfo *mi)
         else if (tags->hdr.tag == ATAG_CMDLINE) {
             cmdline_tag = tags;
         } else if (tags->hdr.tag == ATAG_BOOT) {
-            //lupingzhong_add factory mode start
-            if(tags->u.boot.bootmode == 11) //APK Test mode startup
-            {
-                g_boot_mode = NORMAL_BOOT;
-                g_boot_mode_ex = 11;
-            }
-            else
-	   //lupingzhong_add factory end
             g_boot_mode = tags->u.boot.bootmode;
         } else if (tags->hdr.tag == ATAG_VIDEOLFB) {
             parse_tag_videofb_fixup(tags);
@@ -1276,7 +1278,7 @@ void mt_fixup(struct tag *tags, char **cmdline, struct meminfo *mi)
           g_meta_com_type = tags->u.meta_com.meta_com_type;
           g_meta_com_id = tags->u.meta_com.meta_com_id;
         } //FIXME_8127
-#ifdef CONFIG_MTK_MTD_NAND
+#if 0//#ifdef CONFIG_MTK_MTD_NAND
         else if(tags->hdr.tag == ATAG_OTP_INFO)
         {
             parse_tag_partition_fixup(tags);
@@ -1717,7 +1719,7 @@ __init int mt_board_init(void)
 
 	{
 		uint64_t key;
-#if 1//defined(CONFIG_MTK_USB_UNIQUE_SERIAL) || defined(MTK_SEC_FASTBOOT_UNLOCK_SUPPORT)
+#if defined(CONFIG_MTK_USB_UNIQUE_SERIAL) || defined(MTK_SEC_FASTBOOT_UNLOCK_SUPPORT)
 		key = get_devinfo_with_index(13);
 		key = (key << 32) | get_devinfo_with_index(12);
 #else
@@ -2285,7 +2287,7 @@ retval = platform_device_register(&dummychar_device);
 	}
 
 
-#if 1//defined(CONFIG_MTK_NFC) //NFC
+#if defined(CONFIG_MTK_NFC) //NFC
 	retval = platform_device_register(&mtk_nfc_6605_dev);
 	printk("mtk_nfc_6605_dev register ret %d", retval);
 	if (retval != 0){
@@ -2379,7 +2381,7 @@ void __weak eemcs_memory_reserve(void)
     printk(KERN_ERR"calling weak function %s\n", __FUNCTION__);
 }
 
-void __init mt_reserve(void)
+void __init  mt_reserve(void)
 {
 //    aee_dram_console_reserve_memory();
     mrdump_reserve_memory();

@@ -143,6 +143,7 @@ void dbs_check_cpu(struct dbs_data *dbs_data, int cpu)
 
 			load *= freq_avg;
 		}
+
 		if (load > max_load)
 			max_load = load;
 

@@ -5,11 +5,6 @@
 #include <cust_gpio_usage.h>
 #include <mach/mt_gpio.h>
 #include <mach/eint.h>
-//huangshiguo
-#define HQ_35MM_TI_ENABLE //wangxiaoke 这里使用了新的欧美标切换芯片，GPIO也要作相应调整
-//#define HQ_35MM_EARPHONE_TEST //121213 huangshiguo temp test
-#define GPIO_HEADSET_SWITCH1 GPIO88
-#define GPIO_HEADSET_SWITCH2 GPIO31 //wangciaoke  这里请参考电路图，如果需要使用HQ_35MM_EARPHONE_TEST这个宏必须修改这个GPIO，不能直接用
 
 
 #define SW_WORK_AROUND_ACCDET_REMOTE_BUTTON_ISSUE
@@ -92,8 +87,8 @@ static struct workqueue_struct * accdet_eint_workqueue = NULL;
 static inline void accdet_init(void);
 
 
-//#ifdef ACCDET_LOW_POWER
-#if 1
+#ifdef ACCDET_LOW_POWER
+
 #include <linux/timer.h>
 #define MICBIAS_DISABLE_TIMER   (6 *HZ)         //6 seconds
 struct timer_list micbias_timer;
@@ -356,8 +351,6 @@ static void disable_micbias_callback(struct work_struct *work)
 	#endif
 }
 
-#define ACCDET_ADC_CHANNEL	 (8)
-
 static void accdet_eint_work_callback(struct work_struct *work)
 {
 #ifndef MTK_ALPS_BOX_SUPPORT  	
@@ -385,12 +378,6 @@ static void accdet_eint_work_callback(struct work_struct *work)
 			msleep(250); //PIN swap need ms 
 		#endif
 		
-		//huangshiguo test 3.5mm earphone
-        #if defined(HQ_35MM_EARPHONE_TEST)
-            mt_set_gpio_out(GPIO_HEADSET_SWITCH1,GPIO_OUT_ONE);
-            mt_set_gpio_out(GPIO_HEADSET_SWITCH2,GPIO_OUT_ZERO);
-        #endif
-		
 			accdet_init();// do set pwm_idle on in accdet_init
 		
 		#ifdef ACCDET_PIN_RECOGNIZATION
@@ -406,35 +393,6 @@ static void accdet_eint_work_callback(struct work_struct *work)
 		#endif  
 		//enable ACCDET unit
 			enable_accdet(ACCDET_SWCTRL_EN); 
-
-		//huangshiguo test 3.5mm earphone
-	        int accdet_adc=0;
-	        int data[4];
-	        msleep(80);//80
-		
-		accdet_auxadc_switch(1);
-    		accdet_adc = PMIC_IMM_GetOneChannelValue(ACCDET_ADC_CHANNEL,1,1);
-		accdet_auxadc_switch(0);
-	        ACCDET_DEBUG("[Accdet_lpz]adc accdet_voltage = %d mv\n", accdet_adc);
-
-	        if(accdet_adc < 1000)//<500
-	        {	
-		    #if defined(HQ_35MM_TI_ENABLE)
-	            msleep(10);
-        	    mt_set_gpio_out(GPIO_HEADSET_SWITCH2,GPIO_OUT_ONE);
-        	    msleep(20);
-        		#endif
-	        }
-	        else
-	        {
-	            msleep(10);
-        	    mt_set_gpio_out(GPIO_HEADSET_SWITCH2,GPIO_OUT_ZERO);
-        	    msleep(20);
-	        }
-        //#endif
-
-		//add by zym for ti ic
-
     } else {
 //EINT_PIN_PLUG_OUT
 //Disable ACCDET
@@ -458,17 +416,6 @@ static void accdet_eint_work_callback(struct work_struct *work)
 			accdet_auxadc_switch(0);
 			disable_accdet();			   
 			headset_plug_out();
-			
-			//huangshiguo test 3.5mm earphone
-            #if defined(HQ_35MM_EARPHONE_TEST)
-			   mt_set_gpio_out(GPIO_HEADSET_SWITCH1,GPIO_OUT_ONE);
-			   mt_set_gpio_out(GPIO_HEADSET_SWITCH2,GPIO_OUT_ZERO);
-	       #endif
-            //add by zym for ti ic
-            #if defined(HQ_35MM_TI_ENABLE)
-                mt_set_gpio_out(GPIO_HEADSET_SWITCH2,GPIO_OUT_ZERO);
-            #endif
-			
 			#ifdef ACCDET_28V_MODE
 			pmic_pwrap_write(ACCDET_RSV, ACCDET_1V9_MODE_OFF);
 			ACCDET_DEBUG("ACCDET use in 1.9V mode!! \n");
@@ -624,18 +571,18 @@ static int key_check(int b)
 	//ACCDET_DEBUG("adc_data: %d v\n",b);
 	
 	/* 0.24V ~ */
-	ACCDET_DEBUG("accdet: come in key_check!!k\n");
-	if((b<DW_KEY_HIGH_THR)&&(b >= DW_KEY_THR)) //  240----500
+	ACCDET_DEBUG("accdet: come in key_check!!\n");
+	if((b<DW_KEY_HIGH_THR)&&(b >= DW_KEY_THR)) 
 	{
 		ACCDET_DEBUG("adc_data: %d mv\n",b);
 		return DW_KEY;
 	} 
-	else if ((b < DW_KEY_THR)&& (b >= UP_KEY_THR))//90---240
+	else if ((b < DW_KEY_THR)&& (b >= UP_KEY_THR))
 	{
 		ACCDET_DEBUG("adc_data: %d mv\n",b);
 		return UP_KEY;
 	}
-	else if ((b < UP_KEY_THR) && (b >= MD_KEY_THR))//0---90
+	else if ((b < UP_KEY_THR) && (b >= MD_KEY_THR))
 	{
 		ACCDET_DEBUG("adc_data: %d mv\n",b);
 		return MD_KEY;
@@ -689,11 +636,9 @@ static int multi_key_detection(void)
 	int cali_voltage=0;
 	
 	cali_voltage = PMIC_IMM_GetOneChannelValue(MULTIKEY_ADC_CHANNEL,1,1);
-	mdelay(1);
 	ACCDET_DEBUG("[Accdet]adc cali_voltage1 = %d mv\n", cali_voltage);
-	mdelay(2);
 	m_key = cur_key = key_check(cali_voltage);
-	
+
 	send_key_event(m_key, KEYDOWN_FLAG);
 
 	while(index++ < count)
@@ -1132,17 +1077,6 @@ static inline void check_cable_type(void)
 		        if(1 == eint_accdet_sync_flag) {
 		   			accdet_status = PLUG_OUT;		
 	          		cable_type = NO_DEVICE;
-					
-					//huangshiguo test 3.5mm earphone
-		            #if defined(HQ_35MM_EARPHONE_TEST)
-					   mt_set_gpio_out(GPIO_HEADSET_SWITCH1,GPIO_OUT_ONE);
-					   mt_set_gpio_out(GPIO_HEADSET_SWITCH2,GPIO_OUT_ZERO);
-			        #endif
-
-					//add by zym for ti ic
-		            #if defined(HQ_35MM_TI_ENABLE)
-		                mt_set_gpio_out(GPIO_HEADSET_SWITCH2,GPIO_OUT_ZERO);
-		            #endif
 				}else {
 					ACCDET_DEBUG("[Accdet] Headset has plugged out\n");
 			 	}
@@ -1680,27 +1614,6 @@ int mt_accdet_probe(void)
     wake_lock_init(&accdet_irq_lock, WAKE_LOCK_SUSPEND, "accdet irq wakelock");
     wake_lock_init(&accdet_key_lock, WAKE_LOCK_SUSPEND, "accdet key wakelock");
 	wake_lock_init(&accdet_timer_lock, WAKE_LOCK_SUSPEND, "accdet timer wakelock");
-
-//huangshiguo test 3.5mm earphone
-#if defined(HQ_35MM_EARPHONE_TEST)
-	mt_set_gpio_mode(GPIO_HEADSET_SWITCH2,GPIO_MODE_00);  // gpio mode
-	mt_set_gpio_pull_enable(GPIO_HEADSET_SWITCH2,GPIO_PULL_ENABLE);
-	mt_set_gpio_dir(GPIO_HEADSET_SWITCH2,GPIO_DIR_OUT);
-	mt_set_gpio_out(GPIO_HEADSET_SWITCH2,GPIO_OUT_ZERO);
-	
-	mt_set_gpio_mode(GPIO_HEADSET_SWITCH1,GPIO_MODE_00);  // gpio mode
-	mt_set_gpio_pull_enable(GPIO_HEADSET_SWITCH1,GPIO_PULL_ENABLE);
-	mt_set_gpio_dir(GPIO_HEADSET_SWITCH1,GPIO_DIR_OUT);
-	mt_set_gpio_out(GPIO_HEADSET_SWITCH1,GPIO_OUT_ONE);
-#endif
-
-#if defined(HQ_35MM_TI_ENABLE)
-    mt_set_gpio_mode(GPIO_HEADSET_SWITCH2,GPIO_MODE_00);  // gpio mode
-	mt_set_gpio_pull_enable(GPIO_HEADSET_SWITCH2,GPIO_PULL_ENABLE);
-	mt_set_gpio_dir(GPIO_HEADSET_SWITCH2,GPIO_DIR_OUT);
-	mt_set_gpio_out(GPIO_HEADSET_SWITCH2,GPIO_OUT_ZERO);
-#endif
-
 #ifdef SW_WORK_AROUND_ACCDET_REMOTE_BUTTON_ISSUE
      init_waitqueue_head(&send_event_wq);
      //start send key event thread

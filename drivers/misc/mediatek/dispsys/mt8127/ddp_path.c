@@ -2499,6 +2499,8 @@ int disp_intr_disable_and_clear(void)
     DISP_REG_SET(DISP_REG_RDMA_INT_ENABLE, 0);
     //DISP_REG_SET(DISP_REG_RDMA_INT_ENABLE+0x1000, 0);
     DISP_REG_SET(DISP_REG_CONFIG_MUTEX_INTEN, 0);
+    //disable bls interrupt
+    DISP_REG_SET(DISP_REG_BLS_INTEN, 0);
     
     // clear intr status
     //DISP_REG_SET(DISP_REG_ROT_INTERRUPT_STATUS, 0);  
@@ -2532,7 +2534,8 @@ int disp_intr_disable_and_clear(void)
     DISP_REG_SET(DISP_REG_CONFIG_MUTEX_INTSTA, 0);
 
     disp_unregister_rdma1_irq();
-
+    //clear bls interrupt status	
+    DISP_REG_SET(DISP_REG_BLS_INTSTA, 0);
     return 0;	  
 }
 
@@ -3179,63 +3182,35 @@ int disp_path_config_OVL_WDMA(struct disp_path_config_mem_out_struct* pConfig, i
                        pConfig->srcROI.height,
                        pConfig->outFormat,
                        pConfig->dstAddr,
-                       pConfig->srcROI.width,
+                       (pConfig->dstPitch)?pConfig->dstPitch:pConfig->srcROI.width,
                        1,
                        0);
-
-	        if(pConfig->outFormat == eYUV_420_3P){
-				unsigned int picSz, uAddr, vAddr, height_align;
-				height_align = ((pConfig->srcROI.height + (16-1)) & (~(16-1)));
-				picSz = pConfig->srcROI.width * height_align;
-#if 0	//def CONFIG_MTK_SEC_VIDEO_PATH_SUPPORT
-				pr_err("pConfig->security=%d OvlSecure=%d",pConfig->security,OvlSecure);
-				if(pConfig->security == 1)
-				{
-					MTEEC_PARAM param[4];
-	                unsigned int paramTypes;
-	                TZ_RESULT ret;  
-	                param[0].value.a = pConfig->dstAddr;
-	                param[1].value.a = picSz;
-	                param[2].value.a = pConfig->srcROI.width;
-					param[3].value.a = 1;  //isStartWDMA
-					pr_err("[secured] WFD dstAddr:0x%08x picSz:0x%08x uAddr:0x%08x srcROI.width:0x%08x",param[0].value.a, param[1].value.a,param[2].value.a);
-					paramTypes = TZ_ParamTypes4(TZPT_VALUE_INPUT, TZPT_VALUE_INPUT, TZPT_VALUE_INPUT, TZPT_VALUE_INPUT);
-	                ret = KREE_TeeServiceCall(ddp_session_handle(), TZCMD_DDP_WDMA1_CONFIG_UV, paramTypes, param);
-	                if(ret!= TZ_RESULT_SUCCESS)
-	                {
-	                    DISP_ERR("KREE_TeeServiceCall(TZCMD_DDP_WDMA1_CONFIG_UV) fail, ret=%d \n", ret);
-	                }   
-				}
+			
+	        if(pConfig->outFormat == eYUV_420_3P) {
+				unsigned int picSz, uAddr, vAddr, width_align, height_align;
+				width_align = ALIGN_TO(pConfig->srcROI.width, 16);
+				height_align = ALIGN_TO(pConfig->srcROI.height, 16);
+				picSz = width_align * height_align;
+				uAddr = pConfig->dstAddr + picSz;					
+				if (pConfig->dstPitch)
+					vAddr = uAddr + ((ALIGN_TO(pConfig->dstPitch>>1, 16)*height_align)>>1);
 				else
-#endif
-				{
-					uAddr = pConfig->dstAddr + picSz;
-					vAddr = uAddr + (picSz>>2);		
-					pr_err("[normal] WFD dstAddr:0x%08x picSz:0x%08x uAddr:0x%08x vAddr:0x%08x",pConfig->dstAddr,picSz,uAddr,vAddr);
-					WDMAConfigUV(1, uAddr, vAddr, pConfig->srcROI.width);
-	        	}
+					vAddr = uAddr + ((ALIGN_TO(pConfig->srcROI.width>>1, 16)*height_align)>>1);	
+
+				pr_err("[normal] WFD dstAddr:0x%08x picSz:0x%08x uAddr:0x%08x vAddr:0x%08x\n",
+					pConfig->dstAddr,picSz,uAddr,vAddr);
+				pr_err("[normal] WFD width:%d align width:%d, height:%d, align width:%d\n",
+					pConfig->srcROI.width, width_align, pConfig->srcROI.height, height_align);
+				WDMAConfigUV(1, uAddr, vAddr, pConfig->srcROI.width);
+				if (pConfig->dstPitch) {
+					pr_err("[normal] WFD dstPitch:%d\n", pConfig->dstPitch);
+					DISP_REG_SET(DISP_INDEX_OFFSET + DISP_REG_WDMA_DST_UV_PITCH, 
+										ALIGN_TO(pConfig->dstPitch>>1, 16));
+				}
 			}	
 
             WDMAStart(1);
 	    }
-#if 0 //temporarily marked for lacking of trustzone code
-#ifdef CONFIG_MTK_SEC_VIDEO_PATH_SUPPORT
-        {
-        	MTEEC_PARAM param[4];
-        	unsigned int paramTypes;
-        	TZ_RESULT ret;
-
-        	param[0].value.a = DISP_WDMA;
-        	param[1].value.a = (pConfig->security == 1);
-        	paramTypes = TZ_ParamTypes2(TZPT_VALUE_INPUT,TZPT_VALUE_INPUT);
-        	ret = KREE_TeeServiceCall(ddp_session_handle(), TZCMD_DDP_SET_SECURE_MODE, paramTypes, param);
-        	if(ret!= TZ_RESULT_SUCCESS)
-        	{
-        		DISP_ERR("KREE_TeeServiceCall(TZCMD_DDP_SET_SECURE_MODE) fail, ret=%d \n", ret);
-        	}	
-        }
-#endif
-#endif
     }
     else
     {

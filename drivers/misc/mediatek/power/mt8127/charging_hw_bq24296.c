@@ -72,7 +72,7 @@
  // ============================================================ //
  //global variable
  // ============================================================ //
-extern int g_runin_battery_test_flag;
+ 
 static CHARGER_TYPE g_charger_type = CHARGER_UNKNOWN;
 
 #if !defined(GPIO_CHR_CE_PIN)
@@ -89,25 +89,6 @@ int gpio_on_out   = GPIO_OUT_ZERO;
 
 kal_bool charging_type_det_done = KAL_TRUE;
 
-#if defined(CONFIG_HQ_LENOVO_A1992_CHARGING_SUPPORT)
-const kal_uint32 VBAT_CV_VTH[]=
-{
-	3504000,    3520000,    3536000,    3552000,
-	3568000,    3584000,    3600000,    3616000,
-	3632000,    3648000,    3664000,    3680000,
-	3696000,    3712000,	3728000,    3744000,
-	3760000,    3776000,    3792000,    3808000,
-	3824000,    3840000,    3856000,    3872000,
-	3888000,    3904000,    3920000,    3936000,
-	3952000,    3968000,    3984000,    4000000,
-	4016000,    4032000,    4048000,    4064000,
-	4080000,    4096000,    4112000,    4128000,
-	4144000,    4160000,    4176000,    4192000,	
-	4208000,    4224000,    4240000,    4256000,
-	4272000,    4288000,    4304000,    4320000,
-	4336000,    4352000,    4368000
-};
-#else
 const kal_uint32 VBAT_CV_VTH[]=
 {
 	3504000,    3520000,    3536000,    3552000,
@@ -124,7 +105,6 @@ const kal_uint32 VBAT_CV_VTH[]=
 	4208000,    4224000,    4240000,    4256000,
 	4272000,    4288000,    4304000
 };
-#endif
 
 const kal_uint32 CS_VTH[]=
 {
@@ -598,17 +578,17 @@ static kal_uint32 charging_hw_init(void *data)
 	bq24296_set_reg_rst(0x0);
 	bq24296_set_wdt_rst(0x1); //Kick watchdog	
 	bq24296_set_sys_min(0x5); //Minimum system voltage 3.5V	
-	bq24296_set_iprechg(0x0); //Precharge current 512mA //my 1900 is 128ma!!!
+	bq24296_set_iprechg(0x3); //Precharge current 512mA
 	bq24296_set_iterm(0x0); //Termination current 128mA
 
 #if defined(HIGH_BATTERY_VOLTAGE_SUPPORT)
-    bq24296_set_vreg(0x35); //VREG 4.352V
+	bq24296_set_vreg(0x32); //VREG 4.304V
 #else
 	bq24296_set_vreg(0x2C); //VREG 4.208V
 #endif    
 
 	bq24296_set_batlowv(0x1); //BATLOWV 3.0V
-	bq24296_set_vrechg(0x00); //VRECHG 0.1V for 1900,rechargV = -300mv
+	bq24296_set_vrechg(0x0); //VRECHG 0.1V (4.108V)
 	bq24296_set_en_term(0x1); //Enable termination
 	bq24296_set_watchdog(0x1); //WDT 40s
 	bq24296_set_en_timer(0x0); //Disable charge timer
@@ -642,13 +622,10 @@ static kal_uint32 charging_enable(void *data)
 	}
 	else
 	{
-
 	#if defined(CONFIG_USB_MTK_HDRC_HCD)
 		if(mt_usb_is_device())
 	#endif 			
 		{
-			if(g_runin_battery_test_flag==1)
-			    bq24296_set_en_hiz(0x1);//for 1900
 			bq24296_set_chg_config(0x0);
 		}
 	}
@@ -662,17 +639,7 @@ static kal_uint32 charging_set_cv_voltage(void *data)
 	kal_uint32 status = STATUS_OK;
 	kal_uint16 register_value;
 	kal_uint32 cv_value = *(kal_uint32 *)(data);	
-	
-#if defined(CONFIG_HQ_LENOVO_A1992_CHARGING_SUPPORT)
-   if(cv_value == BATTERY_VOLT_04_200000_V)
-	{
-		cv_value = 4208000;
- 	}
-	else
-	{
-		cv_value = 4352000;
-	}
-#else
+
 	if(cv_value == BATTERY_VOLT_04_200000_V)
 	{
 	#if defined(HIGH_BATTERY_VOLTAGE_SUPPORT)
@@ -681,9 +648,8 @@ static kal_uint32 charging_set_cv_voltage(void *data)
 	#else
 		//use nearest value
 		cv_value = 4208000;
-#endif	    
- 	}
-#endif
+	#endif	    
+	}
 	register_value = charging_parameter_to_value(VBAT_CV_VTH, GETARRAYNUM(VBAT_CV_VTH), cv_value);
 	bq24296_set_vreg(register_value); 
 
